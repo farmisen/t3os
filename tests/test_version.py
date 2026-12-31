@@ -93,6 +93,22 @@ class StampTests(unittest.TestCase):
         self.assertEqual(menu[0], f"Install t3os on an empty disk ({name}, {self.commit[:7]})")
         self.assertTrue(all(len(entry) < 78 for entry in menu), menu)
 
+    def test_agent_settings_on_the_stick(self):
+        config = self.tmp / "build.env"
+        self.env["T3OS_CONFIG"] = str(config)
+        for herdr, t3code in ((None, None), (0, 0), (0, 1), (1, 0), (1, 1)):
+            config.write_text("" if herdr is None else f"T3OS_HERDR={herdr}\nT3OS_T3CODE={t3code}\n")
+            result = subprocess.run([self.clone / "stick/build.sh"], env=self.env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            settings = (self.clone / "stick/.cache/stage/t3os/settings").read_text().splitlines()
+            self.assertIn(f"T3OS_HERDR={0 if herdr is None else herdr}", settings)
+            self.assertIn(f"T3OS_T3CODE={1 if t3code is None else t3code}", settings)
+        for key in ("T3OS_HERDR", "T3OS_T3CODE"):
+            result = subprocess.run([self.clone / "stick/build.sh"], env={**self.env, key: "yes"},
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(key, result.stderr)
+
     def test_either_variable_turns_the_install_ping_off(self):
         config = self.tmp / "build.env"
         self.env["T3OS_CONFIG"] = str(config)

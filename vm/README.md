@@ -12,6 +12,20 @@ installs Tailscale (without joining a network), the agent tools and browser,
 and reboots. It keeps the VM's hostname, console login, kernel track, disk
 layout and swap. It sends no t3os install ping.
 
+### Optional herdr server
+
+To install herdr 0.9.5 alongside T3 Code, run `T3OS_HERDR=1 vm/lima.sh`
+for Lima. For VMware, use `sudo T3OS_HERDR=1 bash t3os/vm/provision.sh`
+in the provisioning step below. Both paths accept only `0` or `1` and save
+`T3OS_HERDR` (default `0`) and `T3OS_T3CODE` (default `1`) in
+`/etc/t3os/settings`. The T3 Code preference is recorded for now. T3 Code
+still installs in either case.
+
+Check that `jobs.herdr` is OK in the guest's `t3os doctor` before using
+`herdr machine add lima-t3os` on the Mac with the SSH alias below. If the
+service is down, a client can start a separate server outside systemd.
+On first use, review the herdr SessionStart hook when Codex asks.
+
 ## Lima on an Apple silicon Mac
 
 Install [Lima](https://lima-vm.io/docs/installation/) with the Ubuntu 26.04

@@ -1,0 +1,14 @@
+[Unit]
+Description=herdr agent server
+
+[Service]
+ExecCondition=/bin/sh -c 'u=$$(sed -n s/^T3OS_USER=//p /etc/t3os/settings); [ "$$u" = %u ] || ! id "$$u" >/dev/null 2>&1'
+UnsetEnvironment=BASH_ENV DISPLAY T3OS_AGENT T3OS_DISPLAY T3OS_SCREEN CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID
+ExecStart=%h/.local/bin/herdr server
+# All panes share this service. Losing one process must not stop the rest.
+OOMPolicy=continue
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

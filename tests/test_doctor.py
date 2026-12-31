@@ -240,6 +240,27 @@ class WatchdogTests(unittest.TestCase):
                 self.assertIn(expected, detail)
 
 
+class HerdrTests(unittest.TestCase):
+    def test_disabled_or_old_install_never_probes_herdr(self):
+        for settings in ("", "T3OS_HERDR=0\n"):
+            with mock.patch.object(doctor, "read", return_value=settings), mock.patch.object(doctor, "run") as run:
+                self.assertEqual(doctor.jobs_herdr(None)[0], doctor.SKIP)
+                run.assert_not_called()
+
+    def test_both_service_and_server_must_be_running(self):
+        box = mock.Mock(home=Path("/home/user"), env={})
+        running = '{"running":true}'
+        for service, rc, output, expected in (
+                (0, 0, running, doctor.OK), (3, 0, running, doctor.FAIL), (None, 0, running, doctor.FAIL),
+                (0, 0, '{"running":false}', doctor.FAIL), (0, 0, '{"running":"false"}', doctor.FAIL),
+                (0, 1, running, doctor.FAIL), (0, None, "", doctor.FAIL), (0, 0, "[]", doctor.FAIL)):
+            with self.subTest(service=service, rc=rc, output=output), \
+                    mock.patch.object(doctor, "read", return_value="T3OS_HERDR=1\n"), \
+                    mock.patch.object(doctor, "run", side_effect=[(service, "", ""), (rc, output, "")]) as run:
+                self.assertEqual(doctor.jobs_herdr(box)[0], expected)
+                self.assertEqual(run.call_count, 1 if service != 0 else 2)
+
+
 class OrphanTests(unittest.TestCase):
     def test_a_failed_process_scan_is_not_a_clean_result(self):
         for rc, err in ((None, "timed out after 10s"), (1, "ps failed")):
@@ -247,7 +268,8 @@ class OrphanTests(unittest.TestCase):
                 self.assertEqual(doctor.jobs_orphans(None), (doctor.WARN, "cannot read the process list"))
 
     def test_a_service_of_its_own_is_not_an_orphan(self):
-        units = {"11": "app.slice/run-u5.service", "12": "app.slice/t3code.service", "13": "session-4.scope"}
+        units = {"11": "app.slice/run-u5.service", "12": "app.slice/t3code.service", "13": "session-4.scope",
+                 "14": "app.slice/t3os-herdr.service"}
         rows = ["10 1 9-00:00:00 /usr/lib/systemd/systemd --user", *(f"{pid} 10 2-00:00:00 node vite" for pid in units)]
 
         def orphans(*pids):
@@ -257,6 +279,7 @@ class OrphanTests(unittest.TestCase):
                     mock.patch.object(doctor, "read", side_effect=lambda path: cgroups[path]):
                 return doctor.jobs_orphans(None)
         self.assertEqual(orphans("11")[0], doctor.OK)
+        self.assertEqual(orphans("14")[0], doctor.WARN)
         self.assertEqual(orphans("11", "12", "13"), (doctor.WARN, "2 orphan dev servers, oldest 2 days"))
 
     def test_a_tmux_or_screen_session_with_a_dev_server_is_not_an_orphan(self):

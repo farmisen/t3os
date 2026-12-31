@@ -17,8 +17,9 @@ REQUIRED = (
 
 
 def check_first_boot(root):
-    settings = root / "etc/t3os/settings"
-    if not settings.is_file() or "T3OS_VM=1" not in settings.read_text().splitlines():
+    path = root / "etc/t3os/settings"
+    settings = path.read_text().splitlines() if path.is_file() else []
+    if "T3OS_VM=1" not in settings:
         sys.exit("Expected a guest provisioned with vm/provision.sh")
     state = root / "var/lib/t3os"
     for name in ("storage.done", "name.done"):
@@ -28,7 +29,11 @@ def check_first_boot(root):
         sys.exit("Unexpected kernel source from the USB installer")
     if not (state / "done").is_file():
         sys.exit("First boot has not finished. Check sudo journalctl -u t3os-firstboot")
-    for step in ("packages", "tools", "desktop", "claude", "codex", "t3code"):
+    steps = ["packages", "tools", "desktop", "claude", "codex", "t3code"]
+    herdr = "T3OS_HERDR=1" in settings
+    if herdr:
+        steps.append("herdr")
+    for step in steps:
         if not (state / f"{step}.done").is_file():
             sys.exit(f"{step} did not finish. Check {state}/{step}.log")
     # First boot logs optional tool failures but still writes tools.done.
@@ -37,24 +42,27 @@ def check_first_boot(root):
         for line in log.read_text(errors="replace").splitlines():
             if line.startswith("t3os: ") and line.endswith(" failed"):
                 sys.exit(f"{line}. Check {log}")
+    return herdr
 
 
-def check_doctor(host):
+def check_doctor(host, herdr=False):
     if "error" in host:
         sys.exit(host["error"])
     failed = []
-    for name in REQUIRED:
+    required = REQUIRED + ("jobs.herdr",) if herdr else REQUIRED
+    for name in required:
         result = host["checks"].get(name, {})
         if result.get("status") != "ok":
             failed.append(f"{name}: {result.get('status', 'missing')} {result.get('detail', '')}")
     if failed:
         sys.exit("\n".join(failed))
+    return len(required)
 
 
 def main():
     if platform.system() != "Linux" or platform.machine() != "aarch64":
         sys.exit("Run this check inside the ARM64 Linux guest")
-    check_first_boot(Path("/"))
+    herdr = check_first_boot(Path("/"))
     # Force the install copy even if a previous run cached a release.
     with tempfile.TemporaryDirectory() as home:
         offline = {"HOME": home, "PATH": "/usr/local/bin:/usr/bin:/bin", "T3OS_RELEASES_URL": "http://127.0.0.1:9"}
@@ -69,8 +77,8 @@ def main():
         [host] = json.loads(report.stdout)
     except (TypeError, ValueError):
         sys.exit("Expected a single JSON report from t3os doctor --json")
-    check_doctor(host)
-    print(f"ARM64 VM smoke test passed ({len(REQUIRED)} required doctor checks)")
+    count = check_doctor(host, herdr)
+    print(f"ARM64 VM smoke test passed ({count} required doctor checks)")
 
 
 if __name__ == "__main__":

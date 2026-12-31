@@ -39,7 +39,7 @@ stage_guest() {
       etc/apt/apt.conf.d/{53t3os-apps,55t3os-lock} etc/tmpfiles.d/t3os-*.conf \
       etc/systemd/{user,user.conf.d} etc/systemd/system/t3os-{firstboot,firewall,kernel-check,tailscale}.service \
       usr/local/bin usr/local/share usr/share/glib-2.0/schemas/90_t3os.gschema.override \
-      usr/local/lib/t3os/{agent-shell.sh,clock.py,console,desktop_mcp.py,packages.sh,panel,release,wait_button.py} \
+      usr/local/lib/t3os/{agent-shell.sh,clock.py,console,desktop_mcp.py,install-herdr.sh,packages.sh,panel,release,wait_button.py} \
       usr/local/sbin/t3os-{firstboot,desktop-setup,kernel-check,tailscale-join}
   ) | tar -xf - -C "$dest" --no-same-owner
   cp "$root/bin/t3os-doctor" "$dest/usr/local/bin/"
@@ -49,7 +49,11 @@ stage_guest() {
   mkdir -p "$guide"
   tar -C "$root" -cf - docs/guide.txt README.md UPDATING.md docs/security.md stick/root/etc/t3os/AGENTS.md |
     tar -xf - -C "$guide" --no-same-owner
-  printf 'T3OS_VM=1\nT3OS_USER=%s\nT3CODE_CHANNEL=stable\nT3OS_INSTALL_PING=0\n' "$user" >"$dest/etc/t3os/settings"
+  {
+    printf 'T3OS_VM=1\nT3OS_USER=%s\nT3CODE_CHANNEL=stable\nT3OS_INSTALL_PING=0\n' "$user"
+    echo "T3OS_HERDR=${T3OS_HERDR-0}"
+    echo "T3OS_T3CODE=${T3OS_T3CODE-1}"
+  } >"$dest/etc/t3os/settings"
   local build version stage
   build=$(date -u +%Y%m%d-%H%M%S)
   version=$(sed -n 's/^version=//p' "$root/VERSION")
@@ -64,6 +68,8 @@ stage_guest() {
   chmod 440 "$dest/etc/sudoers.d/90-t3os"
 }
 
+[[ ${T3OS_HERDR-0} == [01] ]] || fail "T3OS_HERDR must be 0 or 1"
+[[ ${T3OS_T3CODE-1} == [01] ]] || fail "T3OS_T3CODE must be 0 or 1"
 [[ $EUID == 0 && $# == 0 ]] || fail "run sudo bash vm/provision.sh inside the guest"
 check_guest
 work=$(mktemp -d)

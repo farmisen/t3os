@@ -1013,6 +1013,23 @@ def version_status(history: str, newest: str) -> Result:
 # jobs: supervised long-running work
 
 
+@check("jobs", "herdr", linux_only=True)
+def jobs_herdr(box: Box) -> Result:
+    if "T3OS_HERDR=1" not in read(MANIFEST.with_name("settings")).splitlines():
+        return SKIP, "herdr disabled"
+    # A client can start a separate server over SSH if the unit is down.
+    if run(["systemctl", "--user", "is-active", "--quiet", "t3os-herdr.service"], env=box.env)[0] != 0:
+        return FAIL, "t3os-herdr.service is not active. Check the unit before connecting"
+    rc, out, _ = run([str(box.home / ".local/bin/herdr"), "status", "server", "--json"], env=box.env)
+    try:
+        status = json.loads(out)
+        if rc == 0 and isinstance(status, dict) and status.get("running") is True:
+            return OK, "herdr server is running"
+    except ValueError:
+        pass
+    return FAIL, "herdr did not report a running server. Check herdr status server"
+
+
 @check("jobs", "t3-local", linux_only=True)
 def jobs_t3_local(box: Box) -> Result:
     if not MANIFEST.is_file():
@@ -1082,9 +1099,9 @@ def jobs_runner(box: Box) -> Result:
 
 def own_service(pid: str) -> bool:
     """If the process runs in a service of its own, which `systemd-run --user` makes. What
-    an agent leaks stays in a scope, or in the service of T3 Code."""
+    an agent leaks stays in a scope, or in the service of T3 Code or herdr."""
     unit = read(f"/proc/{pid}/cgroup").strip().rsplit("/", 1)[-1]
-    return unit.endswith(".service") and unit != "t3code.service"
+    return unit.endswith(".service") and unit not in ("t3code.service", "t3os-herdr.service")
 
 
 @check("jobs", "orphans")
