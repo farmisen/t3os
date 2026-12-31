@@ -2,6 +2,7 @@
 
 import json
 import platform
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,9 +12,10 @@ from pathlib import Path
 # Require a positive result for each part of the agent workflow instead.
 REQUIRED = (
     "boot.kernel", "sandbox.install", "sandbox.firewall", "sandbox.userns",
-    "shell.plain-path", "tools.agent-updates", "jobs.t3-local", "jobs.user-services",
+    "shell.plain-path", "tools.agent-updates", "jobs.user-services",
     "screen.display", "screen.vnc", "screen.browser", "screen.spaces", "screen.desktop-mcp", "screen.agent-shell",
 )
+SUPERVISORS = {"t3code": ("t3", "jobs.t3-local"), "herdr": ("herdr", "jobs.herdr")}
 
 
 def check_first_boot(root):
@@ -29,10 +31,20 @@ def check_first_boot(root):
         sys.exit("Unexpected kernel source from the USB installer")
     if not (state / "done").is_file():
         sys.exit("First boot has not finished. Check sudo journalctl -u t3os-firstboot")
-    steps = ["packages", "tools", "desktop", "claude", "codex", "t3code"]
-    herdr = "T3OS_HERDR=1" in settings
-    if herdr:
-        steps.append("herdr")
+    steps = ["packages", "tools", "desktop", "claude", "codex"]
+    selected = set()
+    if "T3OS_T3CODE=0" not in settings:
+        selected.add("t3code")
+    if "T3OS_HERDR=1" in settings:
+        selected.add("herdr")
+    # Older guests enabled the timer inside the T3 Code step. Check the live timer in every mode.
+    if any(line.startswith("T3OS_T3CODE=") for line in settings):
+        steps.append("agent_updates")
+    for name in SUPERVISORS:
+        if name in selected:
+            steps.append(name)
+        elif (state / f"{name}.done").exists():
+            sys.exit(f"Unexpected disabled step: {name}")
     for step in steps:
         if not (state / f"{step}.done").is_file():
             sys.exit(f"{step} did not finish. Check {state}/{step}.log")
@@ -42,33 +54,47 @@ def check_first_boot(root):
         for line in log.read_text(errors="replace").splitlines():
             if line.startswith("t3os: ") and line.endswith(" failed"):
                 sys.exit(f"{line}. Check {log}")
-    return herdr
+    return selected
 
 
-def check_doctor(host, herdr=False):
+def check_doctor(host, selected):
     if "error" in host:
         sys.exit(host["error"])
     failed = []
-    required = REQUIRED + ("jobs.herdr",) if herdr else REQUIRED
-    for name in required:
+    expected = dict.fromkeys(REQUIRED, "ok")
+    for name, (_, check) in SUPERVISORS.items():
+        expected[check] = "ok" if name in selected else "-"
+    if "t3code" not in selected:
+        expected["jobs.t3-connect-log"] = "-"
+    for name, status in expected.items():
         result = host["checks"].get(name, {})
-        if result.get("status") != "ok":
+        if result.get("status") != status:
             failed.append(f"{name}: {result.get('status', 'missing')} {result.get('detail', '')}")
     if failed:
         sys.exit("\n".join(failed))
-    return len(required)
+    return len(REQUIRED) + len(selected)
+
+
+def check_tools(selected):
+    tools = ["claude", "codex", "google-chrome"]
+    for name, (cli, _) in SUPERVISORS.items():
+        if name in selected:
+            tools.append(cli)
+        elif shutil.which(cli):
+            sys.exit(f"Unexpected disabled CLI: {cli}")
+    for tool in tools:
+        subprocess.run([tool, "--version"], check=True, timeout=30)
 
 
 def main():
     if platform.system() != "Linux" or platform.machine() != "aarch64":
         sys.exit("Run this check inside the ARM64 Linux guest")
-    herdr = check_first_boot(Path("/"))
+    selected = check_first_boot(Path("/"))
     # Force the install copy even if a previous run cached a release.
     with tempfile.TemporaryDirectory() as home:
         offline = {"HOME": home, "PATH": "/usr/local/bin:/usr/bin:/bin", "T3OS_RELEASES_URL": "http://127.0.0.1:9"}
         subprocess.run(["t3os", "guide", "catches"], env=offline, check=True, timeout=10, stdout=subprocess.DEVNULL)
-    for tool in ("claude", "codex", "t3", "google-chrome"):
-        subprocess.run([tool, "--version"], check=True, timeout=30)
+    check_tools(selected)
     # The doctor exits 1 even when only an optional feature is unavailable.
     report = subprocess.run(["t3os", "doctor", "--json"], stdout=subprocess.PIPE, timeout=120)
     if report.returncode not in (0, 1):
@@ -77,7 +103,7 @@ def main():
         [host] = json.loads(report.stdout)
     except (TypeError, ValueError):
         sys.exit("Expected a single JSON report from t3os doctor --json")
-    count = check_doctor(host, herdr)
+    count = check_doctor(host, selected)
     print(f"ARM64 VM smoke test passed ({count} required doctor checks)")
 
 

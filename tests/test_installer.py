@@ -357,6 +357,35 @@ echo "$swap"
 
 
 class FirstBootTests(unittest.TestCase):
+    def test_agent_updates_are_independent_of_both_supervisors(self):
+        text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
+        steps = text.split("\nfinished=()", 1)[1].split("\n# Use the same tools", 1)[0]
+        timer = "agent_updates() {" + text.split("\nagent_updates() {", 1)[1].split("\n}", 1)[0] + "\n}\n"
+        installs = "try_step codex " + text.split("\ntry_step codex ", 1)[1].split("\n! kill", 1)[0]
+        script = "set -Eeuo pipefail\nstate=$PWD\nfinished=()" + steps + r"""
+status() { :; }
+sync() { :; }
+as_user() { echo "$1" >>commands; }
+codex() { :; }
+herdr() { echo herdr >>commands; }
+t3code() { echo t3code >>commands; test ! -e blocked; }
+""" + timer + installs + '\necho "${failed[*]-}"'
+        for settings, expected in (({}, ["t3code"]), ({"T3OS_T3CODE": "0"}, []),
+                                   ({"T3OS_HERDR": "1", "T3OS_T3CODE": "0"}, ["herdr"]),
+                                   ({"T3OS_HERDR": "1", "T3OS_T3CODE": "1"}, ["herdr", "t3code"]),
+                                   ({"T3OS_T3CODE": "1"}, ["t3code"])):
+            with self.subTest(settings=settings), tempfile.TemporaryDirectory() as tmp:
+                blocked = settings == {"T3OS_T3CODE": "1"}
+                if blocked:
+                    Path(tmp, "blocked").touch()
+                run = subprocess.run(["bash", "-c", script], cwd=tmp, env=settings, check=True,
+                                     capture_output=True, text=True)
+                self.assertEqual(run.stdout.strip(), "t3code" if blocked else "")
+                self.assertTrue(Path(tmp, "agent_updates.done").exists())
+                commands = Path(tmp, "commands").read_text().splitlines()
+                self.assertIn("systemctl --user enable --now t3os-update-agents.timer", commands[0])
+                self.assertEqual(commands[1:], expected)
+
     def test_herdr_verifies_the_binary_before_replacing_it_and_retries_hooks(self):
         installer = (STICK / "root/usr/local/lib/t3os/install-herdr.sh").read_text()
         binary = b"""#!/bin/sh
@@ -465,6 +494,7 @@ tools() {
 desktop() { echo ran >>desktop.runs; touch desktop.up; wait_for tools.up; }
 claude() { [[ -e online ]] || { echo no claude; false; }; }
 codex() { :; }
+agent_updates() { :; }
 t3code() { :; }
 finished=(start)  # the Bash of macOS cannot expand an empty array
 """ + lanes + r"""
@@ -479,9 +509,11 @@ echo "failed: ${failed[*]-}"
                 lines = result.stdout.splitlines()
                 return [line for line in lines if line.startswith("t3os: ")], lines[-2:]
             screen, end = boot()
-            self.assertEqual(screen, [f"t3os: installing {what}" for what in (
-                "the agent screen", "Claude Code", "Codex", "T3 Code", "dev tools (slow)")])
-            self.assertEqual(end, ["finished: start installing the agent screen installing Codex installing T3 Code",
+            self.assertEqual(screen, [
+                "t3os: installing the agent screen", "t3os: installing Claude Code", "t3os: installing Codex",
+                "t3os: enabling hourly agent updates", "t3os: installing T3 Code", "t3os: installing dev tools (slow)"])
+            self.assertEqual(end, ["finished: start installing the agent screen installing Codex "
+                                   "enabling hourly agent updates installing T3 Code",
                                    "failed: claude tools"])
             self.assertEqual(Path(tmp, "tools.log").read_text(), "blocked\n")
             self.assertFalse(Path(tmp, "tools.done").exists())
@@ -490,7 +522,7 @@ echo "failed: ${failed[*]-}"
             screen, end = boot()
             self.assertEqual(screen[0], "t3os: installing Claude Code")
             self.assertEqual(end, ["finished: start installing the agent screen installing Claude Code installing Codex "
-                                   "installing T3 Code installing dev tools", "failed: "])
+                                   "enabling hourly agent updates installing T3 Code installing dev tools", "failed: "])
             self.assertEqual(Path(tmp, "tools.runs").read_text(), "ran\nran\n")
             self.assertEqual(Path(tmp, "desktop.runs").read_text(), "ran\n")
 

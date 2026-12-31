@@ -58,7 +58,7 @@ and do not follow `T3OS_HOME`.
 | `T3OS_PASSWORD_HASH` | Password for the PC's own keyboard, from `openssl passwd -6`. The `openssl` of macOS cannot make it, the one from Homebrew can | Locked |
 | `T3CODE_CHANNEL` | `stable` or `nightly`. You cannot go back from nightly until stable has caught up | `stable` |
 | `T3OS_HERDR` | `1` installs herdr 0.9.5, its user service and the Claude Code and Codex integrations. Check `jobs.herdr` in `t3os doctor` before connecting over SSH | `0` |
-| `T3OS_T3CODE` | Records the T3 Code preference (`0` or `1`). First boot still installs T3 Code in this version | `1` |
+| `T3OS_T3CODE` | `0` skips T3 Code. The installer still reserves its data volume so you can add it later | `1` |
 | `WIFI_SSID`, `WIFI_PASS_FILE` | Wi-Fi with a normal password (WPA personal) | Ethernet only |
 | `TS_AUTHKEY_FILE`, `TS_TAGS` | Tailscale auth key, or an OAuth client secret with its tags | Not joined |
 | `T3OS_INSTALL_PING` | `0` turns off the [anonymous ping](../docs/security.md#what-t3os-sends) after the install. `DO_NOT_TRACK=1` does too | `1` |
@@ -67,7 +67,8 @@ and do not follow `T3OS_HOME`.
 
 ## What it installs
 
-- **Agents:** Claude Code, Codex, OpenCode, T3 Code
+- **Agents:** Claude Code, Codex and OpenCode. Claude Code and Codex get hourly updates even if you turn off both T3 Code and herdr.
+- **Supervisors:** T3 Code by default. Set `T3OS_HERDR=1` and `T3OS_T3CODE=0` for herdr alone.
 - **Languages:** Node (with Vite+, pnpm, Bun and fnm), Python (with uv), Go, Rust, and
   a C compiler
 - **Tools:** Git, GitHub CLI, ripgrep, fd, jq, tmux, ffmpeg, ImageMagick, SQLite,

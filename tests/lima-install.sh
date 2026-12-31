@@ -22,7 +22,7 @@ trap cleanup EXIT
 
 # Exercise the SSH alias from vm/README.md without touching ~/.ssh/config.
 # A new connection (-S none) must work without Lima's existing control socket.
-echo "== T3 Code desktop SSH login"
+echo "== SSH login and selected tools"
 cat >"$work/config" <<EOF_SSH
 Host lima-t3os
     ForwardAgent no
@@ -31,11 +31,20 @@ Host *
 EOF_SSH
 unset SSH_AUTH_SOCK
 guest() { ssh -F "$work/config" -S none -o BatchMode=yes -o ConnectTimeout=10 lima-t3os "$@"; }
-login_check() { guest 'sh -lc "t3 --version && claude --version && codex --version"'; }
+login_check() {
+  guest 'sh -lc "claude --version && codex --version"'
+  if [[ ${T3OS_T3CODE:-1} == 1 ]]; then
+    guest 'sh -lc "t3 --version && t3 status --json >/dev/null"'
+  fi
+  if [[ ${T3OS_HERDR:-0} == 1 ]]; then
+    guest 'sh -lc "systemctl --user is-active t3os-herdr.service && herdr --version && herdr pane list >/dev/null"'
+  fi
+  guest 'tmux -L t3os-test -f /dev/null new-session -d && tmux -L t3os-test kill-server'
+}
 login_check
 
 # Keep the same alias across a normal shutdown. Lima can change the SSH port.
-# The desktop and T3 Code must come back without running setup again.
+# The desktop and selected tools must come back without running setup again.
 echo "== Stop and start the installed guest"
 before=$(guest 'cat /proc/sys/kernel/random/boot_id')
 limactl stop t3os

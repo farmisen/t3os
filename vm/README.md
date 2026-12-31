@@ -12,16 +12,24 @@ installs Tailscale (without joining a network), the agent tools and browser,
 and reboots. It keeps the VM's hostname, console login, kernel track, disk
 layout and swap. It sends no t3os install ping.
 
-### Optional herdr server
+## Choose how to run agents
 
-To install herdr 0.9.5 alongside T3 Code, run `T3OS_HERDR=1 vm/lima.sh`
-for Lima. For VMware, use `sudo T3OS_HERDR=1 bash t3os/vm/provision.sh`
-in the provisioning step below. Both paths accept only `0` or `1` and save
-`T3OS_HERDR` (default `0`) and `T3OS_T3CODE` (default `1`) in
-`/etc/t3os/settings`. The T3 Code preference is recorded for now. T3 Code
-still installs in either case.
+Choose one command for a fresh Lima guest. Claude Code, Codex and their
+hourly updates are available in every configuration.
 
-Check that `jobs.herdr` is OK in the guest's `t3os doctor` before using
+| Setup | Command |
+|---|---|
+| T3 Code (default) | `vm/lima.sh` |
+| herdr only | `T3OS_HERDR=1 T3OS_T3CODE=0 vm/lima.sh` |
+| Both | `T3OS_HERDR=1 vm/lima.sh` |
+| SSH and tmux | `T3OS_T3CODE=0 vm/lima.sh` |
+
+For VMware, put the same settings after `sudo` in the provisioning step,
+for example `sudo T3OS_HERDR=1 T3OS_T3CODE=0 bash t3os/vm/provision.sh`.
+Both installers accept only `0` or `1` and save the choices in
+`/etc/t3os/settings`.
+
+If you enabled herdr, check that `jobs.herdr` is OK in the guest's `t3os doctor` before using
 `herdr machine add lima-t3os` on the Mac with the SSH alias below. If the
 service is down, a client can start a separate server outside systemd.
 On first use, review the herdr SessionStart hook when Codex asks.
@@ -52,10 +60,9 @@ before starting the guest. If setup fails, it keeps the VM for inspection.
 Use `limactl list` to see its state. In a running guest, check
 `sudo journalctl -u t3os-firstboot` and the logs under `/var/lib/t3os/`.
 
-### Connect T3 Code on your Mac
+### Set up the SSH alias on your Mac
 
-For the [T3 Code desktop app's SSH connection](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md#desktop-managed-ssh),
-add this block once at the **top** of `~/.ssh/config` on your Mac. If you set
+Add this block once at the **top** of `~/.ssh/config` on your Mac. If you set
 `LIMA_HOME`, replace `~/.lima` with its absolute path. Lima maintains the port
 and key in the included file, so the alias still works after a VM restart.
 
@@ -66,8 +73,13 @@ Host lima-t3os
 Host *
 ```
 
-Verify the alias from your Mac. The same non-interactive login shell that
-T3 Code uses should print all three versions without asking for a password.
+Verify the alias with `ssh lima-t3os 'claude --version && codex --version'`.
+For a terminal session, run `ssh -t lima-t3os tmux`.
+
+### Connect T3 Code on your Mac
+
+If you installed T3 Code, check the [desktop app's SSH connection](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md#desktop-managed-ssh).
+Its non-interactive login shell should print all three versions without asking for a password.
 
 ```sh
 ssh -S none -o BatchMode=yes lima-t3os 'sh -lc "t3 --version && claude --version && codex --version"'
@@ -199,8 +211,9 @@ and there is no cached release, `t3os guide catches` and `t3os guide firewall`
 use the copy installed from your checkout.
 
 The smoke test checks first-boot records and the offline guide, then runs
-the installed CLIs. It requires the doctor to confirm the firewall, T3 Code
-server, browser click, VNC, agent screens and desktop MCP configuration.
+the installed CLIs. It requires the doctor to confirm the firewall, hourly
+updates, selected servers, browser click, VNC, agent screens and desktop MCP
+configuration. Disabled servers must have skipped checks.
 It exits nonzero if any required check fails or is missing. For the full
 report, run `t3os doctor` inside the guest.
 
@@ -222,7 +235,9 @@ Keep a backup of your projects before replacing a guest.
 ## Test a checkout in a disposable Lima VM
 
 On an Apple silicon Mac with Lima installed, run `tests/lima-install.sh` from
-the checkout. Allow 4 CPUs, 8 GiB of memory, a 64 GiB sparse disk and several
+the checkout. Use the same flags as for `vm/lima.sh`, for example
+`T3OS_HERDR=1 T3OS_T3CODE=0 tests/lima-install.sh`.
+Allow 4 CPUs, 8 GiB of memory, a 64 GiB sparse disk and several
 GB of downloads. The test uses a temporary Lima home, SSH keys and VNC
 password. It leaves host folders unmounted and needs no SSH config changes.
 

@@ -19,6 +19,8 @@
 #                    certificates look expired. Try "+7 hours" too)
 #   VM_MEMORY        default 10G. 6G is enough, for a host with less RAM
 #   T3CODE_CHANNEL   default stable, what people get
+#   T3OS_T3CODE      install and check T3 Code (default 1)
+#   T3OS_HERDR       install and check herdr (default 0)
 #   T3OS_LAYER       the package layer to test (stick/layer.sh), or none. By default a
 #                    release tests its own, and a clone has none
 # Needs KVM, passwordless sudo, qemu-system-x86, qemu-utils, ovmf, xorriso,
@@ -31,6 +33,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 work=$root/stick/.cache/vm
 port=2222
 t3_port=2223
+t3code=${T3OS_T3CODE-1}
+herdr=${T3OS_HERDR-0}
 fail() { echo "vm-install: FAIL: $*" >&2; exit 1; }
 [[ -w /dev/kvm ]] || fail "no access to /dev/kvm"
 
@@ -39,6 +43,7 @@ mkdir -p "$work"
 ssh-keygen -q -t ed25519 -N "" -f "$work/id"
 env -i HOME="$work" PATH="$PATH" T3OS_HOME="$work/keys" SSH_KEYS_FILE="$work/id.pub" \
   T3OS_USER=tester T3OS_HOSTNAME=t3os-vm T3CODE_CHANNEL="${T3CODE_CHANNEL:-stable}" \
+  T3OS_T3CODE="$t3code" T3OS_HERDR="$herdr" \
   T3OS_INSTALL_PING=0 T3OS_TIMEZONE=America/Los_Angeles OUT_ISO="$work/t3os.iso" \
   T3OS_LAYER="${T3OS_LAYER:-}" EXTRA_CMDLINE="console=tty0 console=ttyS0" "$root/stick/build.sh"
 
@@ -173,10 +178,27 @@ box 'chronyc waitsync 30 >/dev/null; chronyc -N sources
   fail "chrony got no time from Cloudflare"
 
 echo "== services"
-box 'systemctl --user is-active t3os-update-agents.timer t3code.service' || fail "a user service is not active"
-# From outside the box, through its firewall, as another device on the network.
-curl -fsS -m 10 --retry 5 --retry-all-errors "http://127.0.0.1:$t3_port/api/auth/session" | grep -o '"authenticated":false' ||
-  fail "T3 Code does not accept other devices, or lets them in without a pairing code"
+box 'systemctl --user is-active t3os-update-agents.timer' || fail "agent updates are off"
+box 'claude --version && codex --version && tmux -V' || fail "missing common tools"
+check_supervisor() {
+  local enabled=$1 cli=$2 service=$3
+  if [[ $enabled == 1 ]]; then
+    box "$cli --version && systemctl --user is-active $service" || fail "$service is not active"
+    box "pid=\$(systemctl --user show -p MainPID --value $service)
+      gid=\$(getent group kvm | cut -d: -f3)
+      grep '^Groups:' /proc/\$pid/status | grep -w \"\$gid\"" || fail "$service is not in the kvm group"
+  else
+    box "! command -v $cli && ! systemctl --user is-active --quiet $service" || fail "unexpected $cli install"
+  fi
+}
+check_supervisor "$t3code" t3 t3code.service
+check_supervisor "$herdr" herdr t3os-herdr.service
+if [[ $t3code == 1 ]]; then
+  # From outside the box, through its firewall, as another device on the network.
+  curl -fsS -m 10 --retry 5 --retry-all-errors "http://127.0.0.1:$t3_port/api/auth/session" | grep -o '"authenticated":false' ||
+    fail "T3 Code does not accept other devices, or lets them in without a pairing code"
+  box 'test -s ~/.t3/userdata/settings.json' || fail "no T3 Code settings"
+fi
 
 echo "== storage"
 box 'findmnt -R -o TARGET,SOURCE,FSTYPE /home; df -h / /home ~/.t3/userdata'
@@ -188,14 +210,9 @@ box 'set -e
   for d in ~/Code ~/.t3/worktrees; do ln ~/.cache/probe $d/probe; done
   cp --reflink=always ~/.cache/probe ~/Code/probe2
   test "$(stat -c %d ~/.t3/userdata)" != "$(stat -c %d ~)"
-  cp --reflink=always ~/.t3/userdata/settings.json ~/.t3/runtime/probe
-  rm ~/.cache/probe ~/Code/probe ~/Code/probe2 ~/.t3/worktrees/probe ~/.t3/runtime/probe' || fail "wrong storage layout"
-
-echo "== groups"
-# Agents get the groups of the user manager that runs T3 Code.
-box 'gid=$(getent group kvm | cut -d: -f3)
-  grep "^Groups:" /proc/$(systemctl --user show -p MainPID --value t3code.service)/status | grep -w "$gid"' ||
-  fail "T3 Code is not in the kvm group"
+  echo x >~/.t3/userdata/probe
+  cp --reflink=always ~/.t3/userdata/probe ~/.t3/runtime/probe
+  rm ~/.cache/probe ~/Code/probe ~/Code/probe2 ~/.t3/worktrees/probe ~/.t3/{userdata,runtime}/probe' || fail "wrong storage layout"
 
 echo "== stray import"
 # A Python script that lost its quotes over SSH runs ImageMagick's import. With
@@ -207,17 +224,28 @@ echo "== doctor"
 # These fail on a healthy box in this test: ext4 has no rollback, there is no
 # Tailscale key, and stick/desktop.sh has not run. Any other FAIL is a real one.
 "$root/bin/t3os-doctor" --json t3os-vm >"$work/doctor.json" || true
-python3 - "$work/doctor.json" <<'PY' || fail "the doctor found a problem"
+python3 - "$work/doctor.json" "$t3code" "$herdr" <<'PY' || fail "the doctor found a problem"
 import json, sys
 expected = {"sandbox.snapshots", "boot.tailscale", "screen.desktop-mcp"}
 required = {"boot.kernel", "sandbox.firewall", "screen.display", "screen.browser", "limits.disk", "limits.reflink"}
 [host] = json.load(open(sys.argv[1]))
 print(host.get("error", f"{len(host['checks'])} checks"))
+required.update(("tools.agent-updates", "jobs.user-services"))
+statuses = dict.fromkeys(required, "ok")
+statuses["jobs.t3-local"] = "ok" if sys.argv[2] == "1" else "-"
+statuses["jobs.herdr"] = "ok" if sys.argv[3] == "1" else "-"
+if sys.argv[2] == "0":
+    statuses["jobs.t3-connect-log"] = "-"
 bad = "error" in host
+for name, status in statuses.items():
+    actual = host["checks"].get(name, {}).get("status", "missing")
+    if actual != status:
+        print(name, "expected", status, "got", actual)
+        bad = True
 for name, check in host["checks"].items():
     if check["status"] in ("WARN", "FAIL"):
         known = name in expected
-        bad |= name in required or check["status"] == "FAIL" and not known
+        bad |= check["status"] == "FAIL" and not known
         print(check["status"], name, check["detail"], "(expected)" if known else "")
 sys.exit(bad)
 PY

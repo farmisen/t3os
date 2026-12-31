@@ -202,8 +202,12 @@ class Box:
         found = [line[line.find("T3ENV{") + 5:] for line in out.splitlines() if "T3ENV{" in line]
         self.env = json.loads(found[-1]) if found else self.plain  # a login shell's env
         self.path = self.env.get("PATH", "")
-        _, pid, _ = run(["systemctl", "--user", "show", "t3code.service", "-p", "MainPID", "--value"], env=self.env)
-        self.t3_env = read(f"/proc/{pid.strip()}/environ").split("\0") if pid.strip().isdigit() else []
+        self.t3_enabled = "T3OS_T3CODE=0" not in read(MANIFEST.with_name("settings")).splitlines()
+        self.t3_env = []
+        if self.t3_enabled:
+            _, pid, _ = run(["systemctl", "--user", "show", "t3code.service", "-p", "MainPID", "--value"], env=self.env)
+            if pid.strip().isdigit():
+                self.t3_env = read(f"/proc/{pid.strip()}/environ").split("\0")
         self.t3 = t3_home(self.t3_env, self.home)
         try:
             self.claude = json.loads(read(self.home / ".claude/settings.json", "null"))
@@ -487,7 +491,7 @@ def sandbox_kvm(box: Box) -> Result:
     pid = run(["systemctl", "show", "-p", "MainPID", "--value", f"user@{os.getuid()}.service"])[1].strip()
     groups = re.search(r"^Groups:(.*)$", read(f"/proc/{pid}/status"), re.M)
     if groups and str(kvm.st_gid) not in groups.group(1).split() and kvm.st_mode & 0o006 != 0o006:
-        return WARN, "T3 Code started before this user got KVM access: reboot when the box is idle"
+        return WARN, "the user manager started before this user got KVM access: reboot when the box is idle"
     return OK, ""
 
 
@@ -1034,6 +1038,8 @@ def jobs_herdr(box: Box) -> Result:
 def jobs_t3_local(box: Box) -> Result:
     if not MANIFEST.is_file():
         return SKIP, "no t3os manifest"
+    if not box.t3_enabled:
+        return SKIP, "T3 Code disabled"
     try:
         state = json.loads(read(box.t3 / "userdata/server-runtime.json"))
         port = int(state["port"])
@@ -1066,6 +1072,8 @@ def connect_log_status(log: str) -> Result:
 def jobs_t3_connect_log(box: Box) -> Result:
     if not MANIFEST.is_file():
         return SKIP, "no t3os manifest"
+    if not box.t3_enabled:
+        return SKIP, "T3 Code disabled"
     # 't3 status' only reads setup. 't3 connect status' can trigger recovery.
     rc, out, _ = run(["t3", "status", "--json"], env={**box.env, "T3CODE_HOME": str(box.t3)})
     if rc != 0:

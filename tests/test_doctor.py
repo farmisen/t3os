@@ -240,7 +240,29 @@ class WatchdogTests(unittest.TestCase):
                 self.assertIn(expected, detail)
 
 
-class HerdrTests(unittest.TestCase):
+class SupervisorTests(unittest.TestCase):
+    def test_disabled_tools_skip_probes_while_enabled_tools_report_failures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = Path(tmp, "AGENTS.md")
+            manifest.touch()
+            for flags, t3, herdr in (("", True, False), ("T3OS_T3CODE=1\nT3OS_HERDR=0", True, False),
+                                     ("T3OS_T3CODE=0\nT3OS_HERDR=0", False, False),
+                                     ("T3OS_T3CODE=0\nT3OS_HERDR=1", False, True),
+                                     ("T3OS_T3CODE=1\nT3OS_HERDR=1", True, True)):
+                manifest.with_name("settings").write_text(flags)
+                with self.subTest(flags=flags), mock.patch.object(doctor, "MANIFEST", manifest), \
+                        mock.patch.object(doctor.platform, "system", return_value="Linux"), \
+                        mock.patch.object(Path, "home", return_value=Path(tmp)), \
+                        mock.patch.object(doctor, "run", return_value=(1, "", "")) as run:
+                    box = doctor.Box()
+                    self.assertEqual(doctor.jobs_t3_local(box)[0], doctor.FAIL if t3 else doctor.SKIP)
+                    self.assertEqual(doctor.jobs_t3_connect_log(box)[0], doctor.WARN if t3 else doctor.SKIP)
+                    self.assertEqual(doctor.jobs_herdr(box)[0], doctor.FAIL if herdr else doctor.SKIP)
+                    commands = [call.args[0] for call in run.call_args_list]
+                    self.assertEqual(any("t3code.service" in cmd for cmd in commands), t3)
+                    self.assertEqual(any(cmd[0] == "t3" for cmd in commands), t3)
+                    self.assertEqual(any("t3os-herdr.service" in cmd for cmd in commands), herdr)
+
     def test_disabled_or_old_install_never_probes_herdr(self):
         for settings in ("", "T3OS_HERDR=0\n"):
             with mock.patch.object(doctor, "read", return_value=settings), mock.patch.object(doctor, "run") as run:
