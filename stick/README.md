@@ -6,8 +6,8 @@ This page is the reference for people who want to know or change how it works.
 
 ## How it works
 
-1. `build.sh` downloads the Ubuntu 26.04 Server ISO and the
-   [package layer](#package-layer) and checks them. It adds your settings and the files
+1. `build.sh` downloads and verifies the Ubuntu 26.04 Server ISO. A clone
+   skips the [package layer](#package-layer) by default. It adds your settings and the files
    in `root/`. The result is `.cache/t3os-<version>-<commit>.iso`.
 2. `flash.sh` writes the ISO to a USB drive and compares every byte.
 3. The PC starts from the drive. `early.sh` picks the disk. It stops the install if an
@@ -63,7 +63,7 @@ and do not follow `T3OS_HOME`.
 | `TS_AUTHKEY_FILE`, `TS_TAGS` | Tailscale auth key, or an OAuth client secret with its tags | Not joined |
 | `T3OS_INSTALL_PING` | `0` disables reporting. `1` opts in to [one install ping to T3](../docs/security.md#what-t3os-sends). `DO_NOT_TRACK=1` keeps it off | `0` |
 | `T3OS_HOME` | Folder for the SSH host key, `known_hosts`, `secrets/` and `vnc-password`. Export it, do not set it only in the file | `~/.config/t3os` |
-| `T3OS_LAYER` | A [package layer](#package-layer) that you built, or `none` | The one of the release |
+| `T3OS_LAYER` | A [package layer](#package-layer) that you built, or `none` | None from a clone |
 
 ## What it installs
 

@@ -241,6 +241,15 @@ class ReleaseTests(CommandTests):
             body = copy.read(file)
             self.assertTrue(body and (not anchor or len(t3os.section(body, anchor).splitlines()) > 5), name)
 
+    def test_offline_agent_workflows_are_in_the_installed_guide(self):
+        with mock.patch.object(t3os, "GUIDE", ROOT), mock.patch.object(t3os, "RELEASES", ""):
+            code, text = self.run_command("guide", "agents")
+            self.assertEqual(code, 0, text)
+            for command in ("herdr machine add", "herdr --remote", "herdr update", "t3 update",
+                            "tmux new", "T3OS_HERDR=1", "T3OS_T3CODE=1", "systemctl start t3os-firstboot"):
+                self.assertIn(command, text)
+            self.assertIn("HERDR_ENV=1", self.run_command("guide", "box")[1])
+
     def test_section_ignores_comments_in_code(self):
         body = "## One\n```sh\n# Two\n## Two\n```\n### Sub\nx\n## Two\ny\n"
         self.assertEqual(t3os.section(body, "one"), "## One\n```sh\n# Two\n## Two\n```\n### Sub\nx")

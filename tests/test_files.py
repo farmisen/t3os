@@ -200,9 +200,9 @@ class FileTests(unittest.TestCase):
                         self.assertEqual(owner, "farmisen", str(name))
                     else:
                         owners.setdefault(str(name), set()).add(owner)
-        for name in ("UPDATING.md", "docs/daily-use.md", "vm/README.md", "stick/root/usr/local/bin/t3os"):
+        for name in ("README.md", "UPDATING.md", "docs/daily-use.md", "docs/setup-by-hand.md", "setup/PLAYBOOK.md",
+                     "site/public/index.html", "vm/README.md", "stick/root/usr/local/bin/t3os", "tests/test_site.py"):
             self.assertEqual(owners.pop(name, None), {"farmisen"}, name)
-        self.assertIn("README.md", owners)
         self.assertEqual({name: who for name, who in owners.items() if who != {"pingdotgg"}}, {})
 
     def test_every_release_says_what_an_installed_box_needs(self):

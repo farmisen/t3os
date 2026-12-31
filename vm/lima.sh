@@ -33,7 +33,7 @@ box() { "$work/bin/ssh" lima-t3os "$@"; }
 echo "== provision"
 box 'test "$(uname -m)" = aarch64 && sudo -n true && mkdir t3os'
 COPYFILE_DISABLE=1 tar -C "$root" -cf - vm/provision.sh VERSION bin/t3os-doctor stick/root stick/install-linux-user.sh \
-  README.md UPDATING.md docs/guide.txt docs/security.md |
+  README.md UPDATING.md docs/guide.txt docs/daily-use.md docs/security.md |
   box 'tar -xf - -C t3os'
 box "sudo -n T3OS_HERDR=${T3OS_HERDR-0} T3OS_T3CODE=${T3OS_T3CODE-1} bash t3os/vm/provision.sh"
 box 'sudo -n reboot' || [[ $? == 255 ]] # SSH may disconnect before the reply.

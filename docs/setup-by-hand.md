@@ -1,6 +1,7 @@
 # Set up by hand
 
-These are the steps that the setup agent does for you. You need a Mac or Linux
+For an Apple silicon Mac, use the [ARM64 VM guide](../vm/README.md).
+The steps here erase an Intel or AMD PC. You need a Mac or Linux
 computer, the PC, and a USB drive of 8 GB or more. Read
 [Security](security.md) first.
 
@@ -16,16 +17,18 @@ First install the tools that you need:
 - **Fedora:** run `sudo dnf install xorriso`.
 - **Arch:** run `sudo pacman -S libisoburn`.
 
-For this fork's reporting defaults, work in your checkout and skip the download
-below. The download installs upstream t3os, which enables the install ping by default.
+Install Git if needed. Clone the fork once. Skip the clone if you already
+have this checkout. Keep any unrelated `~/t3os` directory intact and use
+a different path throughout.
 
 ```sh
-sh -c 'd=$(mktemp -d ~/.t3os.XXXXXX) && curl -fsSL https://github.com/pingdotgg/t3os/releases/latest/download/t3os.tar.gz | tar xzf - -C "$d" && mv "$d/t3os" ~ && rmdir "$d"'
+git clone https://github.com/farmisen/t3os.git ~/t3os
 cd ~/t3os
+git remote get-url origin
 ```
 
-If you have an old `~/t3os` folder, rename it first. Old files must not get into the
-installer.
+Check the origin is `farmisen/t3os` and review the code before using it.
+The installer runs as root on the PC and agents get passwordless sudo.
 
 If `~/.ssh/id_ed25519.pub` does not exist, make a key with
 `ssh-keygen -t ed25519`. The PC accepts only this key. If you give it a passphrase, run
@@ -33,15 +36,22 @@ If `~/.ssh/id_ed25519.pub` does not exist, make a key with
 
 ## 2. Write the settings
 
-Make the file `~/.config/t3os/build.env`:
+For a new setup, create `~/.config/t3os/build.env`. If it exists, edit it instead.
 
 ```sh
 mkdir -p ~/.config/t3os/secrets && chmod -R go= ~/.config/t3os
 cat > ~/.config/t3os/build.env <<'EOF'
 SSH_KEYS_FILE=~/.ssh/id_ed25519.pub
 T3OS_HOSTNAME=t3os
+T3OS_HERDR=0
+T3OS_T3CODE=1
 EOF
 ```
+
+The example selects T3 Code. Use [the settings table](../README.md#set-up-by-hand)
+to change those two lines. For herdr only, use `T3OS_HERDR=1` and `T3OS_T3CODE=0`.
+Both CLIs and their hourly updates work in all four setups. Environment variables
+override the file. Keep any existing settings you still need.
 
 Change `t3os` to a name for this PC, such as `minisforum-1`. Each PC needs its own name. The
 examples below say `t3os`, so use your name there too.
@@ -76,10 +86,9 @@ All settings are at the top of [`stick/build.sh`](../stick/build.sh).
 T3OS_CONFIG=~/.config/t3os/build.env stick/build.sh
 ```
 
-The first time, this downloads about 4 GB: Ubuntu, and the packages that t3os adds. If it
-says that it could not get the packages, the stick still works, and the PC downloads them
-in step 4. It ends with `built ... (build <id>)`.
-Write down the ID.
+The build downloads Ubuntu and prints `built ... (build <id>)`. Write down
+the ID. This checkout has no prebuilt package layer. The box fetches packages
+during first boot, so keep it online.
 
 Plug in the USB drive and find its name:
 
@@ -111,10 +120,8 @@ It asks for the password of your computer. Wait for `wrote and verified`.
    entry with **ERASE**. It works only with one internal disk.
 6. The PC installs for about 5 minutes and restarts. Take out the stick when the screen
    goes black, not before. If you pull it out earlier, the install stops with an error.
-7. It now downloads and installs the tools. This usually takes 5 to 15 minutes,
-   longer on a slow network (10 to 30 minutes without the package layer). The screen
-   shows each step. At the end it says `ready`, and the PC restarts one more time.
-   Wait for that.
+7. It downloads packages and tools. Allow 10 to 30 minutes on a good connection.
+   The screen shows each step. Wait for `ready` and one more restart.
 8. If you want the PC to start by itself after a power cut, open its firmware settings
    now and turn on "restore on AC power loss" or a similar setting.
 
@@ -173,9 +180,30 @@ If you use GitHub, also set the name for your commits:
 ssh t3os 'git config --global user.name "Your Name"; git config --global user.email you@example.com'
 ```
 
-## 7. Add the PC to T3 Code
+## 7. Connect the selected tools
 
-Choose one:
+Follow only the sections you enabled. With neither tool, run `ssh -t t3os tmux`
+and start `claude` or `codex` there. Then go to [Check](#8-check).
+
+### herdr
+
+First check `jobs.herdr` with `ssh t3os t3os doctor --json`. It should say `ok`.
+If it fails, [check the service](daily-use.md#give-it-work) before connecting.
+[Install herdr](https://herdr.dev/tui/docs/install/) on your own computer and run:
+
+```sh
+herdr machine add t3os
+herdr --remote t3os
+```
+
+Use the SSH alias from step 5. If offered a remote install, cancel and check
+the box. In a pane, run `claude` or `codex`. Review the herdr SessionStart
+hook when Codex asks. [Daily use](daily-use.md#give-it-work) covers detaching.
+
+### T3 Code
+
+For desktop SSH, choose **Settings → Environments → Add environment → SSH**
+and enter the alias `t3os`. For pairing or T3 Connect, choose one of these:
 
 | How you want to reach it | Command |
 |---|---|
@@ -205,6 +233,8 @@ Choose one:
 bin/t3os-doctor t3os
 ```
 
+Check `ssh t3os t3os doctor --json` for `jobs.herdr` and `jobs.t3-local`.
+Expect `ok` for each enabled tool and `-` for a disabled one.
 Run the check for each agent you signed in to in step 6.
 
 - For Claude Code, run `ssh t3os 'claude -p "Reply with only: ok" </dev/null'`.

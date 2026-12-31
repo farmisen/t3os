@@ -1,4 +1,5 @@
 # Installed topics for `t3os guide`: name, file#section, description.
+agents   docs/daily-use.md#give-it-work  Connect, detach, forward ports, update and add agent tools
 catches  README.md#known-catches         Known problems with hardware, the kernel, the network and browsers, and what to do
 box      stick/root/etc/t3os/AGENTS.md   Notes for agents from this installation
 update   UPDATING.md                     How to try a newer checkout of this fork

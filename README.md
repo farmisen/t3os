@@ -1,7 +1,7 @@
 <img src="docs/header.svg" alt="t3os" width="100%">
 
 > [!WARNING]
-> This is an early alpha release. Use with caution. I'm sorry in advance for all the issues 🙃
+> This fork is experimental. [Start here](#start) for an Apple silicon VM or an x86-64 PC. The letter below is from upstream.
 
 ## t3os is not for you.
 
@@ -45,36 +45,53 @@ Everything below this was written by my LLMs, not me.
 
 ## Start
 
-**On an Apple silicon Mac**, follow the [ARM64 VM guide](vm/README.md).
-With Lima installed, run `vm/lima.sh` from this checkout to create a dedicated
-Ubuntu guest. The steps below are for installing on a physical PC.
+This fork runs Claude Code and Codex on Ubuntu 26.04. Choose how to manage
+them below. **Review the fork before installing.** Its scripts run as root
+on the target, and agents there get passwordless sudo. Use a dedicated machine
+or guest. See [Security](docs/security.md).
 
-**For this fork's reporting defaults**, build the USB stick from this checkout.
-The download in the prompt below installs upstream t3os, which enables the
-install ping by default.
+### Set up with an agent
 
-**This erases the spare PC.** Open a coding agent on your own computer: T3 Code, Claude Code or
-Codex. Paste this:
+Paste this into a coding agent on your own computer with Git installed.
 
 ```text
-Set up t3os for me. Run this command, then follow ~/t3os/setup/PLAYBOOK.md:
-sh -c 'd=$(mktemp -d ~/.t3os.XXXXXX) && curl -fsSL https://github.com/pingdotgg/t3os/releases/latest/download/t3os.tar.gz | tar xzf - -C "$d" && mv "$d/t3os" ~ && rmdir "$d"'
-If ~/t3os already exists, use that folder.
+Set up the farmisen/t3os fork for me. Clone it if ~/t3os is absent:
+git clone https://github.com/farmisen/t3os.git ~/t3os
+If that folder exists, verify it is this fork and preserve local changes. Stop if the clone or check fails.
+Review the checkout with me before running privileged code. Follow ~/t3os/setup/PLAYBOOK.md.
+Ask which machine and tools to use. Get my approval before erasing anything.
 ```
 
-The agent looks at how your computer is set up and shows you one short plan. Say "go", and
-it makes the stick, tells you what to press on the PC, and connects everything. Plan 30 to
-60 minutes. Most of that is waiting.
+### Set up by hand
 
-The agent needs permission to run commands on your computer. The plan names
-each drive that it erases, and has a table of what gets copied to the PC. You can read
-[the playbook](setup/PLAYBOOK.md) first.
+Clone once on the computer you will use for setup. If `~/t3os` already exists,
+check its origin and local changes first. Use a fresh directory for a different checkout.
 
-No agent? [Set it up by hand](docs/setup-by-hand.md).
+```sh
+git clone https://github.com/farmisen/t3os.git ~/t3os
+cd ~/t3os
+```
 
-After that, [daily use](docs/daily-use.md) says how to give it work, watch an agent, update
-the PC and [remove t3os](docs/daily-use.md#remove-t3os). [Why agents need this](docs/why.md)
-has the longer story.
+| Tools | `T3OS_HERDR` | `T3OS_T3CODE` | Command for a fresh Lima VM |
+|---|---|---|---|
+| T3 Code (default) | `0` | `1` | `vm/lima.sh` |
+| herdr only | `1` | `0` | `T3OS_HERDR=1 T3OS_T3CODE=0 vm/lima.sh` |
+| Both | `1` | `1` | `T3OS_HERDR=1 vm/lima.sh` |
+| SSH and tmux | `0` | `0` | `T3OS_T3CODE=0 vm/lima.sh` |
+
+- **Apple silicon Mac** — Follow the [ARM64 VM guide](vm/README.md) for Lima
+  or VMware Fusion. With Lima installed, run one command above. Allow 4 CPUs,
+  8 GiB RAM and a 64 GiB sparse disk. [Set up SSH](vm/README.md#set-up-the-ssh-alias-on-your-mac)
+  and sign in to your providers inside the guest.
+- **Intel or AMD PC** — **The USB installer erases the target disk.** Follow
+  [setup by hand](docs/setup-by-hand.md) to configure your SSH key and put both
+  settings in `~/.config/t3os/build.env`. Build with
+  `T3OS_CONFIG=~/.config/t3os/build.env stick/build.sh`. A clone has no package
+  layer, so first boot downloads packages and takes longer.
+
+[Daily use](docs/daily-use.md) covers connections, updates and
+[adding a tool later](docs/daily-use.md#add-a-tool-later).
+The physical PC requirements below apply to USB installs.
 
 ## What it does to the PC
 
@@ -89,8 +106,7 @@ has the longer story.
 - **Install reporting is off by default in this fork.** USB builds can
   [opt in to one install ping to T3](docs/security.md#what-t3os-sends). ARM64 VMs skip it.
 
-It installs normal Ubuntu 26.04 Server with Claude Code, Codex, [T3 Code](https://t3.codes)
-and the settings that agents need. It is not a new Linux distribution.
+The installer sets up Ubuntu 26.04 Server, Claude Code, Codex and the tools you selected.
 
 ## What you need
 
@@ -107,9 +123,9 @@ No spare PC yet? [Try it in a virtual machine](docs/setup-by-hand.md#try-it-in-a
 
 ## Status and limits
 
-**This is Alpha Release 0.0.9.** It is early, and things will break.
+**Based on upstream Alpha Release 0.0.9.** This fork installs from source.
 
-Checked on 2026-12-26.
+Upstream hardware results as of 2026-12-26 follow.
 
 **Tested:** the full install test passes in virtual machines (smallest: 8 GB of RAM and
 a 64 GB disk). 0.0.2 was installed on one real PC by
@@ -119,7 +135,7 @@ Ultra) and two servers run versions from before 0.0.1.
 
 **Not tested:** laptops, older PCs, Intel Macs.
 
-**Does not work:** ARM processors.
+**The USB installer supports x86-64 only.** For ARM64, use the [VM guide](vm/README.md).
 
 - **This fork has no release channel.** [Review a fresh checkout](docs/daily-use.md#updates)
   and back up your work before reinstalling or replacing a VM. Upstream releases can
@@ -136,7 +152,7 @@ Ultra) and two servers run versions from before 0.0.1.
   you connect an old one again, read
   [this catch](#the-pc-does-not-start-with-a-disk-from-an-older-ubuntu).
 - **Wi-Fi needs a normal password.** Networks with a login page do not work.
-- **First boot downloads the newest version of each tool.** If one download fails,
+- **First boot needs internet access.** If a tool download fails,
   the PC says so on its screen.
 
 Some Wi-Fi and graphics cards have problems. Read [Known catches](#known-catches)
@@ -293,6 +309,8 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
 
 ### T3 Code says that the tunnel address did not resolve
 
+Only for boxes with T3 Code and T3 Connect enabled.
+
 - **You see:** the PC looks offline in T3 Code, but SSH works.
 - **Check:** `t3 connect status` says `missing from public DNS`.
 - **Do:** wait. T3 Code 0.1.18 and newer repairs this by itself: it asks for the address
@@ -374,7 +392,6 @@ We tested this only with Ubuntu's package lists, not on a PC with an NVIDIA card
 ## License
 
 [MIT](LICENSE). t3os is a set of scripts. Your computer builds the installer from
-Ubuntu and a file of packages from Ubuntu, GitHub and Tailscale, which comes with each
-release. Your PC downloads Claude Code, Codex, Chrome and the other tools from
+Ubuntu. Your PC downloads Claude Code, Codex, Chrome and the other tools from
 their makers. Their terms apply to you. Ubuntu is a trademark of Canonical. t3os is
 not made or endorsed by Canonical, Anthropic, OpenAI, Google or Tailscale.

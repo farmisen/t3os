@@ -1,23 +1,86 @@
 # Daily use
 
-In these examples the PC is called `t3os`, and `ssh t3os` works. Commands that
-start with `bin/` or `stick/` run on your own computer, in the `~/t3os` folder.
+Run commands from the computer you use to reach the box unless a step says
+otherwise. Run `bin/` and `stick/` commands from the fork checkout.
 
 ## Give it work
 
-- **T3 Code:** click **New thread**, pick the PC as the environment, and choose a
-  project or **No project** (needs no repository). For a quick check, ask "What
-  is the name of this computer, and which folder are you in?".
-- **SSH:** run `ssh t3os`, then `claude` or `codex`. Start `tmux` first if the work
-  must go on after you close the connection.
+Use your key-only SSH alias wherever the examples say `t3os`. On a Lima host
+use `lima-t3os`. Check `ssh t3os hostname` before connecting. Keep projects
+under `~/Code` on the box. Sign in there to each provider you use, for example
+`ssh -t t3os claude auth login` or `ssh -t t3os codex login --device-auth`.
+Keep links and codes private. Review the herdr SessionStart hook if Codex asks.
 
-Keep projects in `~/Code` on the PC.
+Run `ssh t3os t3os doctor --json`. Look under `checks` for `jobs.herdr`
+and `jobs.t3-local`. Enabled tools should show `ok` and disabled tools `-`.
+**Check herdr before attaching.** If the user service is down, a client can
+start a separate server. See [herdr recovery](#herdr-recovery) below.
 
-To open a web server that an agent started, use the **Servers** list of the thread
-in T3 Code. Without T3 Code, run `ssh -L 3000:localhost:3000 t3os` and open
-<http://localhost:3000>.
+| Task | herdr | T3 Code |
+|---|---|---|
+| Connect | [Install the client](https://herdr.dev/tui/docs/install/) on your computer. Run `herdr machine add t3os` once, then `herdr --remote t3os`. Cancel any unexpected remote install prompt. | In the desktop app, open **Settings → Environments → Add environment → SSH**. Enter the alias `t3os`, leaving username and port blank. |
+| Start work | In a remote pane, change to the project and run `claude` or `codex`. | Choose **New thread**, pick the box and choose a project or **No project**. |
+| Disconnect | Press Ctrl+B, then `q`. Panes keep running. Reattach with `herdr --remote t3os`. | Close the client and reopen the thread later. Leave the box's service running. |
+| View a dev server | Use the SSH tunnel below. | Open **Servers** in the thread or use the same tunnel. |
+| Update manually | `ssh -t t3os herdr update` updates the box. Update your local client separately. | Use **Update** or `ssh -t t3os t3 update`. Let active turns finish first. |
 
-Optional setup in T3 Code:
+**SSH and tmux only** — Run `ssh -t t3os 'tmux new -As work'`. Start
+`claude` or `codex` in the session. Press Ctrl+B then `d` to detach and
+repeat the SSH command to reconnect.
+
+**Development ports** — For a server on the box's loopback port 3000, run
+`ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 t3os` on your computer. Open
+<http://127.0.0.1:3000> there. Ctrl+C closes the tunnel. Neither the tunnel
+nor herdr requires a new public port.
+
+### herdr recovery
+
+Check `systemctl --user status t3os-herdr.service` on the box. If it is
+inactive, check `herdr status server --json`. If `running` is true, a separate
+server may already own live agents. Leave it alone until the owner can save
+their work and arrange a shutdown. If no server is running, start the managed
+one with `systemctl --user start t3os-herdr.service` and recheck the doctor.
+Never launch `herdr server` from an agent shell.
+
+`herdr update` normally replaces the binary and leaves the running server
+alone. To use new server features, save work and wait for all agents to
+finish. **Restarting the service ends every running agent in it.** Only then,
+from a separate SSH session, run `systemctl --user restart t3os-herdr.service`.
+
+After a reboot, reconnect to check that Claude Code and Codex resumed their
+conversations. Some sessions need a client to attach. In our 0.9.5 trial both
+resumed before attachment. Running commands are lost. Put unattended jobs
+that must start again at boot in their own enabled services. Pane status
+comes from screen text and can be wrong, even at a prompt. Check the pane
+before acting on it.
+
+### Add a tool later
+
+On a box installed from this fork with the tool settings, enable a missing
+tool without rebuilding the stick or VM. Keep a backup and note a project
+file you can check afterward. **This reboots the box and interrupts all work.**
+Save work and get the owner's approval first. Use a separate SSH session
+as the main user.
+
+1. On the box, run `sudoedit /etc/t3os/settings`. Change just the disabled
+   line to `T3OS_HERDR=1` or `T3OS_T3CODE=1`. Leave the other tool enabled
+   if you want both. If these settings are absent, stop and check the build.
+   T3 Code starts with LAN access and pairing enabled.
+2. On the box, run the following once. Removing only the completion marker
+   lets first boot install the new tool and retry any other incomplete steps.
+   Keep all individual `*.done` files. The existing projects stay in place.
+
+   ```sh
+   sudo rm /var/lib/t3os/done && sudo systemctl start t3os-firstboot
+   ```
+
+3. Follow `sudo journalctl -fu t3os-firstboot` until SSH disconnects. Wait
+   for the reboot. Reconnect, check the file you noted and run `t3os doctor --json`.
+   Check the new tool and the original one as above, plus `tools.agent-updates`.
+   If installation failed, read `/var/lib/t3os/herdr.log` or
+   `/var/lib/t3os/t3code.log` before retrying. Connect using the table above.
+
+### T3 Code settings
 
 - **Link computers:** open **Settings → Environments → Linked environments → Link**
   so agents on one computer can send work to the other (one-way unless you tick
@@ -59,9 +122,10 @@ the setup.
 
 ## Updates
 
-These update by themselves: Claude Code and Codex each hour, and Ubuntu security
-fixes, Chrome, the GitHub CLI and Tailscale each day. Running agents keep their
-version until they end, and an open Chrome keeps its version until it closes. An
+The hourly timer updates Claude Code and Codex only. Update herdr and T3 Code
+manually. Ubuntu security fixes, Chrome, the GitHub CLI and Tailscale update
+each day. Running agents keep their version until they end, and an open
+Chrome keeps its version until it closes. An
 update of Tailscale restarts it. This can end an SSH session over Tailscale, so use
 `tmux` for work that must go on.
 
@@ -73,6 +137,7 @@ You update these:
 
 | What | How |
 |---|---|
+| herdr | `ssh -t t3os herdr update`. Read [herdr recovery](#herdr-recovery) before restarting the server. |
 | T3 Code | The **Update** button in T3 Code, or `ssh -t t3os t3 update` |
 | Other Ubuntu fixes | `ssh -t t3os 'sudo apt update && sudo apt full-upgrade'` |
 | t3os itself | Run `ssh t3os t3os update` for instructions specific to the installation. |
@@ -97,7 +162,7 @@ ssh t3os sudo poweroff
 ```
 
 A short press on the power button does nothing. In a VM it turns t3os off, so that
-the host can stop the VM cleanly. T3 Code starts again by itself after a restart.
+the host can stop the VM cleanly. Enabled agent services start again after a restart.
 
 After a power cut the PC [may stay off](../README.md#the-pc-stays-off-after-a-power-cut).
 
@@ -122,6 +187,7 @@ Your agents use it, and you can too: `ssh t3os t3os info`.
 | Command | Does |
 |---|---|
 | `t3os info` | Installed version, update history and hardware |
+| `t3os guide agents` | Connect, detach, forward ports, update or add a tool later |
 | `t3os guide catches` | [Known catches](../README.md#known-catches) from the installed checkout, available offline |
 | `t3os feedback --help` | Prepare a [local draft](security.md#what-t3os-sends) for a public issue. You submit it on GitHub |
 | `t3os update` | How to try a newer checkout of the fork |
@@ -187,7 +253,7 @@ the same spaces at the start of each line. Then run
 **The disk gets full.** Agents keep large files in `~/.cache`, and nothing deletes
 them. `ssh t3os 'du -sh ~/.cache/* | sort -h | tail'` shows the largest folders.
 
-**The memory gets full.** T3 Code limits its agents, but the kernel can still stop T3
+**The memory gets full with T3 Code.** T3 Code limits its agents, but the kernel can still stop T3
 Code itself. To protect it, run `ssh t3os t3 service protect --yes` and then
 `ssh t3os t3 service restart`.
 
