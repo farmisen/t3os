@@ -20,7 +20,7 @@
 #                                 passwordless sudo still work.
 #   T3CODE_CHANNEL                stable (default), nightly, or preview
 #   T3OS_HERDR                    install herdr (0 by default)
-#   T3OS_T3CODE                   record the T3 Code preference (1 by default)
+#   T3OS_T3CODE                   install T3 Code (1 by default)
 #   T3OS_INSTALL_PING             0: the box does not count itself after the install
 #                                 (docs/security.md). DO_NOT_TRACK=1 does the same.
 #   WIFI_SSID, WIFI_PASS_FILE     Wi-Fi. WIFI_PASS also works, but keep

@@ -162,9 +162,13 @@ herdr() {
   as_user 'bash /usr/local/lib/t3os/install-herdr.sh'
 }
 
+# Both CLIs need updates even when no supervisor is installed.
+agent_updates() {
+  as_user 'systemctl --user daemon-reload && systemctl --user enable --now t3os-update-agents.timer'
+}
+
 # The T3 Code server, as a user service.
 t3code() {
-  as_user 'systemctl --user daemon-reload && systemctl --user enable --now t3os-update-agents.timer'
   as_user "curl -fsSL https://t3.codes/install.sh | T3CODE_CHANNEL=$T3CODE_CHANNEL sh"
   # Sleep is already masked on stick installs. A headless session cannot
   # acquire logind's inhibitor. Preserve settings on a retry.
@@ -254,7 +258,7 @@ repair_packages
 # A provisioned VM already has storage, a hostname and a console login.
 if [[ ${T3OS_VM:-0} != 1 ]]; then
   . /usr/local/lib/t3os/storage.sh
-  step storage "setting up swap, T3 Code and /home"
+  step storage "setting up swap, data volumes and /home"
   step name "setting the hostname"
 fi
 current=online
@@ -277,10 +281,13 @@ tools=$!
 try_step desktop "installing the agent screen"
 try_step claude "installing Claude Code"
 try_step codex "installing Codex"
+try_step agent_updates "enabling hourly agent updates"
 if [[ ${T3OS_HERDR:-0} == 1 ]]; then
   try_step herdr "installing herdr"
 fi
-try_step t3code "installing T3 Code"
+if [[ ${T3OS_T3CODE:-1} == 1 ]]; then
+  try_step t3code "installing T3 Code"
+fi
 ! kill -0 "$tools" 2>/dev/null || status "installing dev tools (slow)"
 if wait "$tools"; then finished+=("installing dev tools"); else failed+=(tools); fi
 # Try the failed steps again for 10 minutes. Then finish without them. Not a number of

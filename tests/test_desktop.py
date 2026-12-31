@@ -258,7 +258,8 @@ systemctl() {
                 shown = Path(tmp, "issue.d/t3os.issue").read_text()
                 bars[status] = re.search(r"\x1b\[\d+;(\d+)m  (\S.*?) +\x1b", shown).groups()
                 self.assertIn("  t3os: " + status.replace("\\", "\\\\") + "\n", shown)  # agetty reads \n
-            for flags, count in (("T3OS_HERDR=1", 11), ("T3OS_VM=1", 8), ("T3OS_VM=1\nT3OS_HERDR=1", 9)):
+            for flags, count in (("T3OS_HERDR=1", 12), ("T3OS_VM=1", 9), ("T3OS_VM=1\nT3OS_HERDR=1", 10),
+                                 ("T3OS_T3CODE=0", 10), ("T3OS_VM=1\nT3OS_T3CODE=0", 8)):
                 settings.write_text(flags + "\n")
                 subprocess.run(["bash", "-c", script, "console", "installing x"], check=True)
                 self.assertIn(f"STEP 1 OF {count}", Path(tmp, "issue.d/t3os.issue").read_text())
@@ -268,10 +269,10 @@ systemctl() {
         self.assertIn("■ installing x", issue)
         self.assertRegex(issue, r"\x1b\[30;42m  READY ")  # green
         self.assertEqual(list(bars.values()), [
-            ("45", "SETTING UP: STEP 3 OF 10"), ("43", "NO INTERNET YET"), ("43", "A STEP FAILED. IT TRIES AGAIN BY ITSELF"),
+            ("45", "SETTING UP: STEP 3 OF 11"), ("43", "NO INTERNET YET"), ("43", "A STEP FAILED. IT TRIES AGAIN BY ITSELF"),
             ("43", "NO NETWORK CARD FOUND"), ("43", "READY, BUT SOMETHING IS MISSING")])
         firstboot = (ROOT / "usr/local/sbin/t3os-firstboot").read_text()
-        self.assertEqual(len(re.findall(r"^ *(?:try_)?step \w+ \"", firstboot, re.M)), 11)  # all steps enabled
+        self.assertEqual(len(re.findall(r"^ *(?:try_)?step \w+ \"", firstboot, re.M)), 12)  # all steps enabled
         # The console font of the box has these two and no half blocks.
         self.assertEqual({c for c in issue if ord(c) > 126}, {"█", "■"})
 

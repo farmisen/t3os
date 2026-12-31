@@ -9,6 +9,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import arm64_vm_smoke as smoke
 
@@ -123,12 +124,12 @@ class SmokeTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "desktop.log"):
                 smoke.check_first_boot(root)
             (state / "desktop.done").touch()
-            self.assertFalse(smoke.check_first_boot(root))
+            self.assertEqual(smoke.check_first_boot(root), {"t3code"})
             settings.write_text("T3OS_VM=1\nT3OS_HERDR=1\n")
             with self.assertRaisesRegex(SystemExit, "herdr.log"):
                 smoke.check_first_boot(root)
             (state / "herdr.done").touch()
-            self.assertTrue(smoke.check_first_boot(root))
+            self.assertEqual(smoke.check_first_boot(root), {"herdr", "t3code"})
             (state / "tools.log").write_text("t3os: user tools failed\n")
             with self.assertRaisesRegex(SystemExit, "tools.log"):
                 smoke.check_first_boot(root)
@@ -136,26 +137,57 @@ class SmokeTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "storage.done"):
                 smoke.check_first_boot(root)
 
+    def test_first_boot_cli_and_doctor_follow_the_selected_tools(self):
+        for t3, herdr in ((0, 0), (0, 1), (1, 0), (1, 1)):
+            with self.subTest(t3=t3, herdr=herdr), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                settings = root / "etc/t3os/settings"
+                settings.parent.mkdir(parents=True)
+                settings.write_text(f"T3OS_VM=1\nT3OS_T3CODE={t3}\nT3OS_HERDR={herdr}\n")
+                selected = {name for name, enabled in (("t3code", t3), ("herdr", herdr)) if enabled}
+                state = root / "var/lib/t3os"
+                state.mkdir(parents=True)
+                (state / "done").touch()
+                for step in ("packages", "tools", "desktop", "claude", "codex", *selected):
+                    (state / f"{step}.done").touch()
+                with self.assertRaisesRegex(SystemExit, "agent_updates.log"):
+                    smoke.check_first_boot(root)
+                (state / "agent_updates.done").touch()
+                self.assertEqual(smoke.check_first_boot(root), selected)
+
+                with mock.patch.object(smoke.shutil, "which", return_value=None), \
+                        mock.patch.object(smoke.subprocess, "run") as run:
+                    smoke.check_tools(selected)
+                    commands = [call.args[0][0] for call in run.call_args_list]
+                    self.assertCountEqual(commands, ["claude", "codex", "google-chrome"] +
+                                          ["t3"] * t3 + ["herdr"] * herdr)
+
+                checks = {name: {"status": "ok"} for name in smoke.REQUIRED}
+                checks["jobs.t3-local"] = {"status": "ok" if t3 else "-"}
+                checks["jobs.t3-connect-log"] = {"status": "-"}
+                checks["jobs.herdr"] = {"status": "ok" if herdr else "-"}
+                smoke.check_doctor({"checks": checks}, selected)
+                for name in ("jobs.t3-local", "jobs.herdr", "tools.agent-updates"):
+                    for status in ("FAIL", "-" if checks[name]["status"] == "ok" else "ok"):
+                        with self.assertRaisesRegex(SystemExit, name):
+                            smoke.check_doctor({"checks": {**checks, name: {"status": status}}}, selected)
+
     def test_required_checks_must_run_and_pass(self):
         checks = {name: {"status": "ok"} for name in smoke.REQUIRED}
         checks["sandbox.snapshots"] = {"status": "FAIL"}
-        smoke.check_doctor({"checks": checks})
-        for status in ("-", "FAIL"):
-            checks["jobs.herdr"] = {"status": status}
-            with self.assertRaisesRegex(SystemExit, "jobs.herdr"):
-                smoke.check_doctor({"checks": checks}, herdr=True)
-        checks["jobs.herdr"] = {"status": "ok"}
-        smoke.check_doctor({"checks": checks}, herdr=True)
+        checks["jobs.t3-local"] = {"status": "ok"}
+        checks["jobs.herdr"] = {"status": "-"}
+        smoke.check_doctor({"checks": checks}, {"t3code"})
         checks["screen.vnc"] = {"status": "WARN", "detail": "VNC password file missing or empty"}
         checks["sandbox.firewall"] = {"status": "WARN", "detail": "off"}
         del checks["screen.browser"]
         with self.assertRaises(SystemExit) as failure:
-            smoke.check_doctor({"checks": checks})
+            smoke.check_doctor({"checks": checks}, {"t3code"})
         self.assertIn("sandbox.firewall: WARN off", str(failure.exception))
         self.assertIn("screen.vnc: WARN VNC password file missing", str(failure.exception))
         self.assertIn("screen.browser: missing", str(failure.exception))
         with self.assertRaisesRegex(SystemExit, "probe failed"):
-            smoke.check_doctor({"error": "probe failed", "checks": {}})
+            smoke.check_doctor({"error": "probe failed", "checks": {}}, {"t3code"})
 
     def test_required_checks_exist_in_the_shipped_doctor(self):
         doctor = (ROOT / "bin/t3os-doctor").read_text()
@@ -181,9 +213,11 @@ class LimaInstallTests(unittest.TestCase):
         return server.getsockname()[1]
 
     def test_setup_keeps_the_guest_and_the_disposable_test_deletes_it(self):
-        for disposable, failure in ((False, None), (False, "smoke"), (True, None), (True, "smoke"),
-                                    (True, "restart"), (True, "second smoke"), (True, "vnc")):
-            with self.subTest(disposable=disposable, failure=failure), tempfile.TemporaryDirectory() as tmp:
+        cases = [(False, None, 0, 1), (False, "smoke", 0, 1), (True, "smoke", 1, 0),
+                 (True, "restart", 1, 0), (True, "second smoke", 1, 0), (True, "vnc", 1, 0)]
+        cases.extend((True, None, t3, herdr) for t3 in (0, 1) for herdr in (0, 1))
+        for disposable, failure, t3, herdr in cases:
+            with self.subTest(case=(disposable, failure, t3, herdr)), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 for name in ("VERSION", "vm/provision.sh", "vm/t3os.yaml", "bin/t3os-doctor",
                              "stick/install-linux-user.sh", "tests/arm64_vm_smoke.py", *GUIDE_FILES):
@@ -236,7 +270,10 @@ class LimaInstallTests(unittest.TestCase):
                             fi
                             test "$3 $4" = "-S none"
                             case "$cmd" in
-                              'sh -lc "t3 --version && claude --version && codex --version"') echo login >>events ;;
+                              'sh -lc "claude --version && codex --version"') echo login >>events ;;
+                              *'t3 --version'*) echo t3 >>events ;;
+                              *'herdr --version'*) echo herdr >>events ;;
+                              'tmux -L '*) echo tmux >>events ;;
                               "cat /proc/sys/kernel/random/boot_id")
                                 if test -f restarted; then echo second; else echo first; fi ;;
                               *"systemctl --user is-system-running --wait"*) echo ready >>events ;;
@@ -261,26 +298,27 @@ class LimaInstallTests(unittest.TestCase):
                     (root / name).write_text("#!/bin/sh\nset -eu\n" + body + "\n")
                     (root / name).chmod(0o755)
                 entry = "tests/lima-install.sh" if disposable else "vm/lima.sh"
-                settings = {} if disposable else {"T3OS_HERDR": "1", "T3OS_T3CODE": "0"}
+                settings = {} if (t3, herdr) == (1, 0) else {"T3OS_HERDR": str(herdr), "T3OS_T3CODE": str(t3)}
                 run = subprocess.run(["bash", entry], cwd=root, capture_output=True, text=True,
                                      env={"PATH": f"{root}:/usr/bin:/bin", "HOME": tmp,
                                           "SSH_AUTH_SOCK": "host", "failure": failure or "", **settings},
                                      timeout=10)
                 expected = {None: 0, "smoke": 42, "restart": 1, "second smoke": 43, "vnc": 1}
                 self.assertEqual(run.returncode, expected[failure], run.stderr)
-                flags = "T3OS_HERDR=0 T3OS_T3CODE=1" if disposable else "T3OS_HERDR=1 T3OS_T3CODE=0"
+                flags = f"T3OS_HERDR={herdr} T3OS_T3CODE={t3}"
                 self.assertEqual((root / "provision").read_text().strip(), f"sudo -n {flags} bash t3os/vm/provision.sh")
                 files = (root / "files").read_text().splitlines()
                 self.assertIn("vm/provision.sh", files)
                 self.assertFalse(GUIDE_FILES.difference(files))
                 events = ["create", "list", "start", "provision", "reboot", "list", "start", "desktop", "smoke"]
                 if disposable:
+                    login = ["login"] + ["t3"] * t3 + ["herdr"] * herdr + ["tmux"]
                     if failure != "smoke":
-                        events.extend(["login", "stop", "start"])
+                        events.extend([*login, "stop", "start"])
                     if failure == "restart":
                         self.assertIn("Expected a new Linux boot", run.stderr)
                     if failure not in ("smoke", "restart"):
-                        events.extend(["ready", "login", "smoke"])
+                        events.extend(["ready", *login, "smoke"])
                     if failure in (None, "vnc"):
                         events.extend(["tunnel", "close"])
                     if failure == "vnc":
