@@ -28,6 +28,10 @@ configuration directly and leaves your Mac's SSH config alone. The VM stays
 running. Connect with `limactl shell t3os`. On the Mac, use
 `limactl stop t3os` to shut it down and `limactl start t3os` to start it again.
 
+New VMs skip automatic forwarding of UDP port 41641 so Lima can run alongside
+Tailscale on the Mac. The guest can still use Tailscale. Existing VMs keep
+their saved Lima configuration.
+
 Setup refuses to reuse an existing `t3os` instance. It also checks for host
 mounts, SSH agent forwarding and extra keys from the Mac's SSH directory
 before starting the guest. If setup fails, it keeps the VM for inspection.
