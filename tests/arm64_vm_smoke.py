@@ -1,0 +1,72 @@
+"""After desktop setup, run inside the guest via ssh "$guest" 'python3 -I -' < tests/arm64_vm_smoke.py."""
+
+import json
+import platform
+import subprocess
+import sys
+from pathlib import Path
+
+# A VM may have no hardware watchdog, Tailscale login or filesystem snapshots.
+# Require a positive result for each part of the agent workflow instead.
+REQUIRED = (
+    "boot.kernel", "sandbox.install", "sandbox.firewall", "sandbox.userns",
+    "shell.plain-path", "tools.agent-updates", "jobs.t3-local", "jobs.user-services",
+    "screen.display", "screen.browser", "screen.spaces", "screen.desktop-mcp", "screen.agent-shell",
+)
+
+
+def check_first_boot(root):
+    settings = root / "etc/t3os/settings"
+    if not settings.is_file() or "T3OS_VM=1" not in settings.read_text().splitlines():
+        sys.exit("Expected a guest provisioned with vm/provision.sh")
+    state = root / "var/lib/t3os"
+    for name in ("storage.done", "name.done"):
+        if (state / name).exists():
+            sys.exit(f"Unexpected physical installer step: {name}")
+    if (root / "etc/apt/sources.list.d/t3os-kernel.sources").exists():
+        sys.exit("Unexpected kernel source from the USB installer")
+    if not (state / "done").is_file():
+        sys.exit("First boot has not finished. Check sudo journalctl -u t3os-firstboot")
+    for step in ("packages", "tools", "desktop", "claude", "codex", "t3code"):
+        if not (state / f"{step}.done").is_file():
+            sys.exit(f"{step} did not finish. Check {state}/{step}.log")
+    # First boot logs optional tool failures but still writes tools.done.
+    log = state / "tools.log"
+    if log.is_file():
+        for line in log.read_text(errors="replace").splitlines():
+            if line.startswith("t3os: ") and line.endswith(" failed"):
+                sys.exit(f"{line}. Check {log}")
+
+
+def check_doctor(host):
+    if "error" in host:
+        sys.exit(host["error"])
+    failed = []
+    for name in REQUIRED:
+        result = host["checks"].get(name, {})
+        if result.get("status") != "ok":
+            failed.append(f"{name}: {result.get('status', 'missing')} {result.get('detail', '')}")
+    if failed:
+        sys.exit("\n".join(failed))
+
+
+def main():
+    if platform.system() != "Linux" or platform.machine() != "aarch64":
+        sys.exit("Run this check inside the ARM64 Linux guest")
+    check_first_boot(Path("/"))
+    for tool in ("claude", "codex", "t3", "google-chrome"):
+        subprocess.run([tool, "--version"], check=True, timeout=30)
+    # The doctor exits 1 even when only an optional feature is unavailable.
+    report = subprocess.run(["t3os", "doctor", "--json"], stdout=subprocess.PIPE, timeout=120)
+    if report.returncode not in (0, 1):
+        report.check_returncode()
+    try:
+        [host] = json.loads(report.stdout)
+    except (TypeError, ValueError):
+        sys.exit("Expected a single JSON report from t3os doctor --json")
+    check_doctor(host)
+    print(f"ARM64 VM smoke test passed ({len(REQUIRED)} required doctor checks)")
+
+
+if __name__ == "__main__":
+    main()

@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import arm64_vm_smoke as smoke
+
 ROOT = Path(__file__).resolve().parents[1]
 PROVISION = (ROOT / "vm/provision.sh").read_text()
 FIRSTBOOT = (ROOT / "stick/root/usr/local/sbin/t3os-firstboot").read_text()
@@ -80,3 +82,45 @@ systemd-detect-virt() { [ "$1" = "$virt" ]; }
             result = subprocess.run(["bash", "-c", script], text=True, capture_output=True, env=env | change)
             self.assertEqual(result.returncode, 1)
             self.assertIn(message, result.stdout)
+
+
+class SmokeTests(unittest.TestCase):
+    def test_done_alone_does_not_mean_setup_succeeded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = root / "etc/t3os/settings"
+            settings.parent.mkdir(parents=True)
+            settings.write_text("T3OS_VM=1\n")
+            state = root / "var/lib/t3os"
+            state.mkdir(parents=True)
+            for file in ("done", "packages.done", "tools.done", "claude.done", "codex.done", "t3code.done"):
+                (state / file).touch()
+            with self.assertRaisesRegex(SystemExit, "desktop.log"):
+                smoke.check_first_boot(root)
+            (state / "desktop.done").touch()
+            smoke.check_first_boot(root)
+            (state / "tools.log").write_text("t3os: user tools failed\n")
+            with self.assertRaisesRegex(SystemExit, "tools.log"):
+                smoke.check_first_boot(root)
+            (state / "storage.done").touch()
+            with self.assertRaisesRegex(SystemExit, "storage.done"):
+                smoke.check_first_boot(root)
+
+    def test_required_checks_must_run_and_pass(self):
+        checks = {name: {"status": "ok"} for name in smoke.REQUIRED}
+        checks["sandbox.snapshots"] = {"status": "FAIL"}
+        smoke.check_doctor({"checks": checks})
+        checks["sandbox.firewall"] = {"status": "WARN", "detail": "off"}
+        del checks["screen.browser"]
+        with self.assertRaises(SystemExit) as failure:
+            smoke.check_doctor({"checks": checks})
+        self.assertIn("sandbox.firewall: WARN off", str(failure.exception))
+        self.assertIn("screen.browser: missing", str(failure.exception))
+        with self.assertRaisesRegex(SystemExit, "probe failed"):
+            smoke.check_doctor({"error": "probe failed", "checks": {}})
+
+    def test_required_checks_exist_in_the_shipped_doctor(self):
+        doctor = (ROOT / "bin/t3os-doctor").read_text()
+        for name in smoke.REQUIRED:
+            area, check = name.split(".")
+            self.assertIn(f'@check("{area}", "{check}"', doctor)
