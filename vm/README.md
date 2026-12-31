@@ -87,3 +87,15 @@ The doctor can flag missing hardware watchdogs, limited swap and missing
 reflinks on ext4. Budget extra disk space for copies on such filesystems.
 Use a clean snapshot or a fresh VM to try another build. The upstream update
 guide assumes a USB installation.
+
+## Test a checkout in a disposable Lima VM
+
+On an Apple silicon Mac with Lima installed, run `tests/lima-install.sh` from
+the checkout. Allow 4 CPUs, 8 GiB of memory, a 64 GiB sparse disk and several
+GB of downloads. The test uses a temporary Lima home, SSH keys and VNC
+password. It leaves host folders unmounted and needs no SSH config changes.
+
+The test provisions the guest, waits up to 90 minutes for first boot and its
+reboot, registers the desktop tools and runs the smoke test. It deletes the
+test VM on exit, including after failure. Use the manual steps above if you
+want to keep a guest for debugging.

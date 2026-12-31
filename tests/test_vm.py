@@ -124,3 +124,52 @@ class SmokeTests(unittest.TestCase):
         for name in smoke.REQUIRED:
             area, check = name.split(".")
             self.assertIn(f'@check("{area}", "{check}"', doctor)
+
+
+class LimaInstallTests(unittest.TestCase):
+    def test_disposable_instance_reboots_and_is_deleted_even_if_the_smoke_test_fails(self):
+        for status in (0, 42):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for folder in ("tests", "vm", "stick/root", "bin"):
+                    (root / folder).mkdir(parents=True)
+                for name in ("VERSION", "vm/provision.sh", "vm/t3os.yaml", "bin/t3os-doctor",
+                             "stick/install-linux-user.sh", "tests/arm64_vm_smoke.py"):
+                    (root / name).write_text(name)
+                script = (ROOT / "tests/lima-install.sh").read_text().replace("/tmp/t3os-lima.", "./t3os-lima.")
+                (root / "tests/lima-install.sh").write_text(script)
+                stubs = {
+                    "uname": "echo Darwin arm64",
+                    "sleep": ":",
+                    "limactl": """
+                        echo "$1" >>events
+                        case "$1" in
+                          start) mkdir -p "$LIMA_HOME/test" ;;
+                          list) echo Stopped ;;
+                          delete) test "$*" = "delete --force test" ;;
+                        esac""",
+                    "stick/desktop.sh": 'ssh "$1" desktop',
+                    "ssh": r"""
+                        test "$1" = -F && test "$2" = "$LIMA_HOME/test/ssh.config" || exit 5
+                        test -z "${SSH_AUTH_SOCK:-}" || exit 6
+                        for cmd; do :; done
+                        case "$cmd" in
+                          "tar -xf"*) tar -tf - >files ;;
+                          "sudo -n bash"*) echo provision >>events ;;
+                          "sudo -n reboot") echo reboot >>events; exit 255 ;;
+                          *ConditionResult*) if ! test -e waited; then touch waited; exit 1; fi ;;
+                          desktop) echo desktop >>events ;;
+                          "python3 -I -") cmp - tests/arm64_vm_smoke.py; echo smoke >>events; exit "$result" ;;
+                        esac""",
+                }
+                for name, body in stubs.items():
+                    (root / name).write_text("#!/bin/sh\nset -eu\n" + body + "\n")
+                    (root / name).chmod(0o755)
+                run = subprocess.run(["bash", "tests/lima-install.sh"], cwd=root, capture_output=True, text=True,
+                                     env={"PATH": f"{root}:/usr/bin:/bin", "SSH_AUTH_SOCK": "host", "result": str(status)},
+                                     timeout=10)
+                self.assertEqual(run.returncode, status, run.stderr)
+                self.assertIn("vm/provision.sh", (root / "files").read_text().splitlines())
+                self.assertEqual((root / "events").read_text().splitlines(),
+                                 ["start", "provision", "reboot", "list", "start", "desktop", "smoke", "delete"])
+                self.assertFalse(list(root.glob("t3os-lima.*")))
