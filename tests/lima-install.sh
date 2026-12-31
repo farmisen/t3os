@@ -30,8 +30,24 @@ Host lima-t3os
 Host *
 EOF_SSH
 unset SSH_AUTH_SOCK
-ssh -F "$work/config" -S none -o BatchMode=yes -o ConnectTimeout=10 lima-t3os \
-  'sh -lc "t3 --version && claude --version && codex --version"'
+guest() { ssh -F "$work/config" -S none -o BatchMode=yes -o ConnectTimeout=10 lima-t3os "$@"; }
+login_check() { guest 'sh -lc "t3 --version && claude --version && codex --version"'; }
+login_check
+
+# Keep the same alias across a normal shutdown. Lima can change the SSH port.
+# The desktop and T3 Code must come back without running setup again.
+echo "== Stop and start the installed guest"
+before=$(guest 'cat /proc/sys/kernel/random/boot_id')
+limactl stop t3os
+limactl start --tty=false t3os
+after=$(guest 'cat /proc/sys/kernel/random/boot_id')
+if [[ -z $before || -z $after || $before == "$after" ]]; then
+  echo "Expected a new Linux boot after restarting Lima" >&2
+  exit 1
+fi
+guest 'timeout 300 systemctl --user is-system-running --wait || systemctl --user --failed --no-legend'
+login_check
+guest 'python3 -I -' <"$root/tests/arm64_vm_smoke.py"
 
 # Use a private control socket so cleanup closes only this tunnel. With -f
 # and ExitOnForwardFailure, ssh returns only after binding the local port.

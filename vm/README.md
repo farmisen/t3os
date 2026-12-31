@@ -150,10 +150,14 @@ GB of downloads. The test uses a temporary Lima home, SSH keys and VNC
 password. It leaves host folders unmounted and needs no SSH config changes.
 
 The test provisions the guest, waits up to 90 minutes for first boot and its
-reboot, registers the desktop tools and runs the smoke test. It checks the
-SSH login with a temporary config and a fresh connection. Leave port 15999
-free on the Mac. The test opens a tunnel on that port and checks that the
-guest's VNC server offers only password authentication. It stops before
-sending a password. Screen viewing, provider sign-in and the desktop app
-still need a manual check. The test closes its tunnel and deletes its VM on
-exit, including after failure. Use `vm/lima.sh` to keep a guest for debugging.
+reboot, registers the desktop tools and runs the smoke test. It checks a fresh
+SSH login, then stops and starts the installed guest with Lima. It verifies
+that Linux booted again and repeats the login and smoke checks with the same
+temporary SSH config, without rerunning setup.
+
+Leave port 15999 free on the Mac. After the restart, the test opens an SSH
+tunnel on that port and checks that the guest's VNC server offers only
+password authentication. It stops before sending a password. Screen viewing,
+provider sign-in and the desktop app still need a manual check. The test
+closes its tunnel and deletes its VM on exit, including after failure.
+Use `vm/lima.sh` to keep a guest for debugging.
