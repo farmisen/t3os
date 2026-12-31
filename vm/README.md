@@ -149,8 +149,18 @@ report, run `t3os doctor` inside the guest.
 
 The doctor can flag missing hardware watchdogs, limited swap and missing
 reflinks on ext4. Budget extra disk space for copies on such filesystems.
-Use a clean snapshot or a fresh VM to try another build. The upstream update
-guide assumes a USB installation.
+
+## Trying a newer t3os build
+
+The upstream release procedure assumes a USB installation. On these VMs,
+`t3os info`, `t3os update` and `t3os guide update` explain how to try a fresh
+build. The guest skips USB release notices and version comparisons, and
+`t3os update start` refuses to record a USB release as the target. Ubuntu
+and agent tool updates continue as usual.
+
+To keep your current guest intact, run the disposable Lima test below from
+the new checkout or provision a separate VMware guest from a clean snapshot.
+Keep a backup of your projects before replacing a guest.
 
 ## Test a checkout in a disposable Lima VM
 
