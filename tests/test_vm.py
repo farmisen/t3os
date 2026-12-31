@@ -1,6 +1,7 @@
 """Test VM staging in a temporary tree, without installing or starting services."""
 
 import json
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -152,9 +153,18 @@ class LimaInstallTests(unittest.TestCase):
                         esac""",
                     "stick/desktop.sh": 'ssh "$1" desktop',
                     "ssh": r"""
-                        test "$1" = -F && test "$2" = "$LIMA_HOME/t3os/ssh.config" || exit 5
+                        test "$1" = -F || exit 5
                         test -z "${SSH_AUTH_SOCK:-}" || exit 6
                         for cmd; do :; done
+                        if test "$2" = "${LIMA_HOME%/*}/config"; then
+                            grep -Fxq 'Host lima-t3os' "$2"
+                            grep -Fxq "    Include \"$LIMA_HOME/t3os/ssh.config\"" "$2"
+                            test "$3 $4" = "-S none"
+                            test "$cmd" = 'sh -lc "t3 --version && claude --version && codex --version"'
+                            echo login >>events
+                            exit 0
+                        fi
+                        test "$2" = "$LIMA_HOME/t3os/ssh.config" || exit 5
                         case "$cmd" in
                           "tar -xf"*) tar -tf - >files ;;
                           "sudo -n bash"*) echo provision >>events ;;
@@ -176,10 +186,33 @@ class LimaInstallTests(unittest.TestCase):
                 self.assertIn("vm/provision.sh", (root / "files").read_text().splitlines())
                 events = ["create", "list", "start", "provision", "reboot", "list", "start", "desktop", "smoke"]
                 if disposable:
+                    if status == 0:
+                        events.append("login")
                     events.append("delete")
                 self.assertEqual((root / "events").read_text().splitlines(), events)
                 self.assertEqual((root / ".lima/t3os").is_dir(), not disposable)
                 self.assertFalse(list(root.glob("t3os-lima.*")))
+
+    @unittest.skipUnless(shutil.which("ssh"), "needs OpenSSH")
+    def test_documented_ssh_alias_uses_lima_settings_only_for_the_guest(self):
+        block = (ROOT / "vm/README.md").read_text().split("```sshconfig\n", 1)[1].split("```", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp, "config")
+            config.write_text(block.replace("~/.lima", tmp) + "    ForwardAgent yes\n    Port 2222\n")
+            guest = Path(tmp, "t3os/ssh.config")
+            guest.parent.mkdir()
+            guest.write_text("Host lima-t3os\n    HostName 127.0.0.1\n    Port 51234\n    User agent\n")
+
+            def options(host):
+                out = subprocess.check_output(["ssh", "-G", "-T", "-F", config, host], text=True)
+                return out.splitlines()
+
+            resolved = options("lima-t3os")
+            for setting in ("hostname 127.0.0.1", "port 51234", "user agent", "forwardagent no"):
+                self.assertIn(setting, resolved)
+            other = options("another-host")
+            self.assertIn("port 2222", other)
+            self.assertIn("forwardagent yes", other)
 
     def test_existing_guest_and_unsafe_overrides_stop_before_boot(self):
         with tempfile.TemporaryDirectory() as tmp:

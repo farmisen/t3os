@@ -34,8 +34,45 @@ before starting the guest. If setup fails, it keeps the VM for inspection.
 Use `limactl list` to see its state. In a running guest, check
 `sudo journalctl -u t3os-firstboot` and the logs under `/var/lib/t3os/`.
 
-Continue to [Desktop and diagnostics](#desktop-and-diagnostics) to view the
-agent screen.
+### Connect T3 Code on your Mac
+
+For the [T3 Code desktop app's SSH connection](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md#desktop-managed-ssh),
+add this block once at the **top** of `~/.ssh/config` on your Mac. If you set
+`LIMA_HOME`, replace `~/.lima` with its absolute path. Lima maintains the port
+and key in the included file, so the alias still works after a VM restart.
+
+```sshconfig
+Host lima-t3os
+    ForwardAgent no
+    Include "~/.lima/t3os/ssh.config"
+Host *
+```
+
+Verify the alias from your Mac. The same non-interactive login shell that
+T3 Code uses should print all three versions without asking for a password.
+
+```sh
+ssh -S none -o BatchMode=yes lima-t3os 'sh -lc "t3 --version && claude --version && codex --version"'
+```
+
+Sign in **inside the guest** for each provider you use. Run the corresponding
+command from your Mac and follow the prompts in your browser. Keep sign-in
+links and device codes private.
+
+```sh
+ssh -t lima-t3os claude auth login
+ssh -t lima-t3os codex login --device-auth
+```
+
+In T3 Code on the Mac, open **Settings → Environments → Add environment → SSH**.
+Enter `lima-t3os`, then open a project from the guest's filesystem. Clone
+repositories in the guest under `~/Code`. The Mac's home directory stays
+unmounted. SSH handles the connection without a pairing link or Tailscale.
+
+If SSH fails, check `limactl list` and start a stopped guest with
+`limactl start t3os`. If `limactl shell t3os` works but the alias fails,
+check the Include path and make sure the block precedes any `Host *` defaults.
+See [Desktop and diagnostics](#desktop-and-diagnostics) to view the agent screen.
 
 ## VMware Fusion
 
@@ -108,6 +145,7 @@ GB of downloads. The test uses a temporary Lima home, SSH keys and VNC
 password. It leaves host folders unmounted and needs no SSH config changes.
 
 The test provisions the guest, waits up to 90 minutes for first boot and its
-reboot, registers the desktop tools and runs the smoke test. It deletes the
-test VM on exit, including after failure. Use `vm/lima.sh` if you want to
-keep the guest for debugging.
+reboot, registers the desktop tools and runs the smoke test. It checks the
+SSH login with a temporary config and a fresh connection. Provider sign-in and
+the desktop app still need a manual check. The test deletes its VM on exit,
+including after failure. Use `vm/lima.sh` to keep a guest for debugging.
