@@ -59,6 +59,59 @@ T3 Code uses should print all three versions without asking for a password.
 ssh -S none -o BatchMode=yes lima-t3os 'sh -lc "t3 --version && claude --version && codex --version"'
 ```
 
+On first launch you can choose **Skip for now → Start without an agent**.
+Open **Settings → Environments → Add environment → SSH**. Enter `lima-t3os`
+and leave **Username** and **Port** blank so SSH uses Lima's settings.
+Check **Environments → List** for **Connected**. You don't need a pairing
+link, Tailscale or a provider login to check the connection.
+
+Choose **Add project → lima-t3os → Local folder**. Here “Local folder”
+means a folder in the guest. Clone repositories there under `~/Code`.
+The Mac's home directory stays unmounted.
+
+If SSH fails, check `limactl list` and start a stopped guest with
+`limactl start t3os`. If `limactl shell t3os` works but the alias fails,
+check the Include path and make sure the block precedes any `Host *` defaults.
+See [Desktop and diagnostics](#desktop-and-diagnostics) to view the agent screen.
+
+### Check a project across a restart
+
+From the Mac, create a throwaway project in the guest. Note the SSH port
+and check for `forwardagent no`. Keep this Mac terminal open for the restart.
+
+```sh
+project=$(ssh lima-t3os 'mkdir -p ~/Code && mktemp -d ~/Code/ssh-check.XXXXXX')
+echo "$project"
+ssh -G -T lima-t3os | grep -E '^(port|forwardagent) '
+```
+
+In T3 Code, add the printed path as a local folder on `lima-t3os`. Open
+the terminal drawer. Check that `pwd` shows that directory, `uname -sm`
+prints `Linux aarch64` and `findmnt -rn -t virtiofs,9p` lists no mounts.
+Run `echo connected > marker.txt` there. Ubuntu can set `SSH_AUTH_SOCK`
+to its own `ssh-agent.socket` even with forwarding off.
+
+Back in the Mac terminal, confirm the first command prints `connected`.
+Save any other work in the VM before stopping it.
+
+```sh
+limactl shell t3os cat "$project/marker.txt"
+limactl stop t3os
+limactl start t3os
+ssh -G -T lima-t3os | grep '^port '
+ssh lima-t3os 'timeout 300 systemctl --user is-system-running --wait'
+```
+
+SSH can come back before the desktop services are ready. Once the last
+command prints `running`, check that the saved environment shows **Connected**.
+Reopen the project and run `cat marker.txt` in a new terminal. It should
+still print `connected`.
+
+With T3 Code 0.1.18 and Lima 2.3.2, the saved environment reconnected
+automatically when the SSH port changed. A new terminal read the same file.
+
+### Sign in to your agents
+
 Sign in **inside the guest** for each provider you use. Run the corresponding
 command from your Mac and follow the prompts in your browser. Keep sign-in
 links and device codes private.
@@ -67,16 +120,6 @@ links and device codes private.
 ssh -t lima-t3os claude auth login
 ssh -t lima-t3os codex login --device-auth
 ```
-
-In T3 Code on the Mac, open **Settings → Environments → Add environment → SSH**.
-Enter `lima-t3os`, then open a project from the guest's filesystem. Clone
-repositories in the guest under `~/Code`. The Mac's home directory stays
-unmounted. SSH handles the connection without a pairing link or Tailscale.
-
-If SSH fails, check `limactl list` and start a stopped guest with
-`limactl start t3os`. If `limactl shell t3os` works but the alias fails,
-check the Include path and make sure the block precedes any `Host *` defaults.
-See [Desktop and diagnostics](#desktop-and-diagnostics) to view the agent screen.
 
 ## VMware Fusion
 
