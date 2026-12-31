@@ -117,10 +117,9 @@ Ultra) and two servers run versions from before 0.0.1.
 
 **Does not work:** ARM processors.
 
-- **t3os updates only with your yes.** An agent tells you about a new release and
-  [updates the PC](docs/daily-use.md#updates) if you agree. The disk layout stays.
-- **No rollback.** An update saves the files that it changes. If an agent breaks the
-  system, you repair it or install again.
+- **This fork has no release channel.** [Review a fresh checkout](docs/daily-use.md#updates)
+  and back up your work before reinstalling or replacing a VM. Upstream releases can
+  remove fork features.
 - **No backup.** Push your work to Git. Everything else is on one disk.
 - **No VPS.** The installer needs a network that gives out addresses (DHCP). Many rented
   servers do not have one, and then the first start waits forever.

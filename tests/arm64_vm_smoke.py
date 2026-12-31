@@ -5,7 +5,6 @@ import platform
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 # A VM may have no hardware watchdog, Tailscale login or filesystem snapshots.
@@ -62,6 +61,7 @@ def check_doctor(host, selected):
         sys.exit(host["error"])
     failed = []
     expected = dict.fromkeys(REQUIRED, "ok")
+    expected["manifest.version"] = "-"
     for name, (_, check) in SUPERVISORS.items():
         expected[check] = "ok" if name in selected else "-"
     if "t3code" not in selected:
@@ -90,10 +90,10 @@ def main():
     if platform.system() != "Linux" or platform.machine() != "aarch64":
         sys.exit("Run this check inside the ARM64 Linux guest")
     selected = check_first_boot(Path("/"))
-    # Force the install copy even if a previous run cached a release.
-    with tempfile.TemporaryDirectory() as home:
-        offline = {"HOME": home, "PATH": "/usr/local/bin:/usr/bin:/bin", "T3OS_RELEASES_URL": "http://127.0.0.1:9"}
-        subprocess.run(["t3os", "guide", "catches"], env=offline, check=True, timeout=10, stdout=subprocess.DEVNULL)
+    subprocess.run(["t3os", "guide", "catches"], check=True, timeout=10, stdout=subprocess.DEVNULL)
+    advice = subprocess.check_output(["t3os", "guide", "update"], text=True, timeout=10)
+    if "fresh VM" not in advice or "farmisen/t3os" not in advice:
+        sys.exit("Expected instructions for testing a fresh VM from the fork")
     check_tools(selected)
     # The doctor exits 1 even when only an optional feature is unavailable.
     report = subprocess.run(["t3os", "doctor", "--json"], stdout=subprocess.PIPE, timeout=120)

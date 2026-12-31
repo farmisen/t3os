@@ -189,7 +189,7 @@ class FileTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, error)
 
     def test_every_link_to_this_repo_is_the_right_one(self):
-        """With a wrong address, `t3os` and the doctor never see a new release."""
+        """Keep fork update links separate from upstream project links."""
         repo, owners = STICK.parent, {}
         for path in repo.rglob("*"):
             name = path.relative_to(repo)
@@ -197,9 +197,10 @@ class FileTests(unittest.TestCase):
                 found = re.findall(r"github(?:usercontent)?\.com[/:](?:repos/)?([\w-]+)/t3os\b", path.read_text(errors="ignore"))
                 if found:
                     owners[str(name)] = set(found)
+        for name in ("UPDATING.md", "docs/daily-use.md", "vm/README.md", "stick/root/usr/local/bin/t3os"):
+            self.assertEqual(owners.pop(name, None), {"farmisen"}, name)
+        self.assertIn("README.md", owners)
         self.assertEqual({name: who for name, who in owners.items() if who != {"pingdotgg"}}, {})
-        for name in ("README.md", "bin/t3os-doctor", "stick/root/usr/local/bin/t3os"):
-            self.assertIn(name, owners)
 
     def test_every_release_says_what_an_installed_box_needs(self):
         """An agent updates a box from these notes (UPDATING.md)."""

@@ -123,12 +123,11 @@ is never copied. The plan lists what leaves this computer before you say "go", a
   the report. It has no name, address or ID of you or the PC, and the command masks what
   looks like one. It goes to `ingest.t3.codes` too. Copies stay in
   `~/.local/state/t3os/feedback`.
-- **The newest release.** Once a day, when an agent session starts, the PC asks GitHub
-  which release is the newest. GitHub sees the IP address of your network, as with any
-  download. The command also asks when someone runs `t3os info`, `guide` or `update`.
-- **The doctor's requests.** When someone runs `t3os doctor`, or `bin/t3os-doctor` from
-  another computer, the PC asks GitHub for the newest release. To check its clock, it also
-  asks `www.google.com` for the time, or `www.cloudflare.com` if that does not work. These
+- **Release checks.** The fork ships its guide with the installation. Agent sessions,
+  `t3os info`, `guide`, `update` and the doctor skip GitHub release checks.
+- **The doctor's requests.** When someone runs `t3os doctor` or `bin/t3os-doctor` from
+  another computer, the PC asks `www.google.com` for the time to check its clock.
+  If that fails, it asks `www.cloudflare.com`. These
   servers see the IP address of your network too. A new `t3os feedback` draft also runs the
   doctor, so these requests happen before your yes. They contain nothing from the report.
 - **Background checks.** The PC sets its clock with the time servers of Ubuntu and

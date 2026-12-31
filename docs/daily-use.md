@@ -75,20 +75,19 @@ You update these:
 |---|---|
 | T3 Code | The **Update** button in T3 Code, or `ssh -t t3os t3 update` |
 | Other Ubuntu fixes | `ssh -t t3os 'sudo apt update && sudo apt full-upgrade'` |
-| t3os itself | Tell an agent on the PC: `Update t3os. Run "t3os update" and follow it.` |
+| t3os itself | Run `ssh t3os t3os update` for instructions specific to the installation. |
 
-An agent updates t3os, not a script. It reads the release notes, compares them with
-your PC, and applies what fits. It keeps the settings that you changed.
+This fork has no release channel. Review a fresh checkout of
+[the fork](https://github.com/farmisen/t3os) before replacing a guest or building
+a stick. An upstream release can remove the fork's features.
 
-- **Nothing starts without your yes.** When a new release is out, an agent tells you,
-  at most about once a day. Say no, and you hear nothing more about that release.
-- **It does not restart the PC or T3 Code.** It tells you when that is needed.
-- **To see what happened,** run `ssh t3os t3os info`. It shows the installed version and
-  each update since, also one that did not finish. The record is
-  `/var/lib/t3os/history.jsonl`, and it stays on the PC.
-- **To go back,** ask an agent to restore the files in `/var/lib/t3os/backup`. That does
-  not undo package updates.
-- **The disk layout never changes.** That needs a new install.
+- **USB PC** — Follow [the backup and reinstall steps](../UPDATING.md), also
+  available offline with `t3os guide update`. The installer erases the target disk.
+- **ARM64 VM** — [Test a fresh VM](../vm/README.md#trying-a-newer-t3os-build)
+  while keeping the old guest intact.
+
+`t3os info` shows the version and any previous updates recorded in
+`/var/lib/t3os/history.jsonl`.
 
 ## Restart or turn off
 
@@ -104,9 +103,10 @@ After a power cut the PC [may stay off](../README.md#the-pc-stays-off-after-a-po
 
 ## Which version it runs
 
-The PC shows it on its screen and at each SSH login: `t3os Alpha Release 0.0.1 (a9ff2c4)`.
-The part in brackets is the Git commit. To look it up, add it to
-`https://github.com/pingdotgg/t3os/commit/`.
+On a USB installation, the login screen shows the version and Git commit,
+for example `t3os Alpha Release 0.0.1 (a9ff2c4)`. To look up the commit, add
+it to `https://github.com/farmisen/t3os/commit/`. The ARM64 VM records a local
+build without a commit. Keep track of the checkout you used on your Mac.
 
 ```sh
 ssh t3os cat /var/lib/t3os/history.jsonl
@@ -121,10 +121,10 @@ Your agents use it, and you can too: `ssh t3os t3os info`.
 
 | Command | Does |
 |---|---|
-| `t3os info` | Version, updates and hardware of the PC, and if a newer release is out |
-| `t3os guide catches` | [Known catches](../README.md#known-catches) from the newest release. It also works offline |
+| `t3os info` | Installed version, update history and hardware |
+| `t3os guide catches` | [Known catches](../README.md#known-catches) from the installed checkout, available offline |
 | `t3os feedback --help` | How to write a report about t3os. It is sent only after you say yes |
-| `t3os update` | What a newer release changes, and how an agent applies it |
+| `t3os update` | How to try a newer checkout of the fork |
 | `t3os doctor` | The check below, on the PC itself |
 
 The command prints and records. It never changes the system by itself.
