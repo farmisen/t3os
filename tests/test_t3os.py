@@ -246,6 +246,8 @@ class ReleaseTests(CommandTests):
             code, text = self.run_command("guide", "agents")
             self.assertEqual(code, 0, text)
             for command in ("herdr machine add", "herdr --remote", "herdr update", "t3 update",
+                            "/status", "Skipped sources", "claude --debug-file",
+                            "agent-shell.sh", "t3os update --notice", "herdr-agent-state.sh",
                             "tmux new", "T3OS_HERDR=1", "T3OS_T3CODE=1", "systemctl start t3os-firstboot"):
                 self.assertIn(command, text)
             self.assertIn("HERDR_ENV=1", self.run_command("guide", "box")[1])

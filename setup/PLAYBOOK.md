@@ -568,6 +568,9 @@ box's services. Run the rest in parallel.
 - In `~/t3os/bin/t3os-doctor --json <name>`, expect `tools.agent-updates`
   to be `ok`. Check `jobs.herdr` and `jobs.t3-local` for `ok` when enabled
   and `-` when disabled. Without T3 Code, `jobs.t3-connect-log` also skips.
+- If the user signed in to Claude Code, help them check `/status` on the box
+  for [skipped managed settings](../docs/daily-use.md#claude-code-hooks-after-sign-in).
+  Keep account details private.
 - With T3 Code, `jobs.t3-local` checks the local environment endpoint. If T3 Connect is
   enabled, `jobs.t3-connect-log` reports the last state in the final MiB of
   the service log. Verify public access from a second device. A working SSH
