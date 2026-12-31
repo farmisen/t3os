@@ -11,7 +11,7 @@ from pathlib import Path
 REQUIRED = (
     "boot.kernel", "sandbox.install", "sandbox.firewall", "sandbox.userns",
     "shell.plain-path", "tools.agent-updates", "jobs.t3-local", "jobs.user-services",
-    "screen.display", "screen.browser", "screen.spaces", "screen.desktop-mcp", "screen.agent-shell",
+    "screen.display", "screen.vnc", "screen.browser", "screen.spaces", "screen.desktop-mcp", "screen.agent-shell",
 )
 
 

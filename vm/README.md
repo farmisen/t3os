@@ -115,20 +115,25 @@ ssh -o BatchMode=yes "$guest" 'python3 -I -' < tests/arm64_vm_smoke.py
 
 The desktop step sets the VNC password and registers the desktop MCP server
 for both agents. A message that VNC isn't shared on a tailnet is expected.
-To reach the shared screen, start an SSH tunnel on your Mac:
+To reach the shared screen, run the command for your VM in a separate
+Terminal window on the Mac. Use local port 15999 because Lima may already
+forward the guest's VNC port to port 5999 on the Mac.
 
 ```sh
 # Lima
-ssh -F "${LIMA_HOME:-$HOME/.lima}/t3os/ssh.config" -N -L 5999:localhost:5999 lima-t3os
+ssh -F "${LIMA_HOME:-$HOME/.lima}/t3os/ssh.config" -S none -N -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:15999:127.0.0.1:5999 lima-t3os
 # VMware Fusion
-ssh -N -L 5999:localhost:5999 "$guest"
+ssh -S none -N -o ExitOnForwardFailure=yes -L 127.0.0.1:15999:127.0.0.1:5999 "$guest"
 ```
 
-Then open `vnc://localhost:5999` on the Mac. The password is in
-`~/.config/t3os/vnc-password` on the Mac by default.
+Leave the tunnel running and open `vnc://127.0.0.1:15999` on the Mac. The
+password is in `~/.config/t3os/vnc-password` on the Mac by default. If SSH
+reports that the address is in use, change 15999 in both the command and the
+VNC URL. Press Ctrl-C in Terminal to close the tunnel.
 
 The smoke test checks first-boot records, runs the installed CLIs and requires
-the doctor to confirm the firewall, T3 Code server, browser click, agent
+the doctor to confirm the firewall, T3 Code server, browser click, VNC, agent
 screens and desktop MCP configuration. It exits nonzero if any required check
 fails or is missing. For the full report, run `t3os doctor` inside the guest.
 
