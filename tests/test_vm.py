@@ -127,9 +127,9 @@ class SmokeTests(unittest.TestCase):
 
 
 class LimaInstallTests(unittest.TestCase):
-    def test_disposable_instance_reboots_and_is_deleted_even_if_the_smoke_test_fails(self):
-        for status in (0, 42):
-            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+    def test_setup_keeps_the_guest_and_the_disposable_test_deletes_it(self):
+        for disposable, status in ((False, 0), (False, 42), (True, 0), (True, 42)):
+            with self.subTest(disposable=disposable, status=status), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 for folder in ("tests", "vm", "stick/root", "bin"):
                     (root / folder).mkdir(parents=True)
@@ -138,19 +138,21 @@ class LimaInstallTests(unittest.TestCase):
                     (root / name).write_text(name)
                 script = (ROOT / "tests/lima-install.sh").read_text().replace("/tmp/t3os-lima.", "./t3os-lima.")
                 (root / "tests/lima-install.sh").write_text(script)
+                (root / "vm/lima.sh").write_text((ROOT / "vm/lima.sh").read_text())
+                (root / "vm/lima.sh").chmod(0o755)
                 stubs = {
                     "uname": "echo Darwin arm64",
                     "sleep": ":",
                     "limactl": """
                         echo "$1" >>events
                         case "$1" in
-                          start) mkdir -p "$LIMA_HOME/test" ;;
-                          list) echo Stopped ;;
-                          delete) test "$*" = "delete --force test" ;;
+                          create) mkdir -p "$LIMA_HOME/t3os" ;;
+                          list) case "$3" in *Mounts*) echo "0 false false" ;; *) echo Stopped ;; esac ;;
+                          delete) test "$*" = "delete --force t3os" ;;
                         esac""",
                     "stick/desktop.sh": 'ssh "$1" desktop',
                     "ssh": r"""
-                        test "$1" = -F && test "$2" = "$LIMA_HOME/test/ssh.config" || exit 5
+                        test "$1" = -F && test "$2" = "$LIMA_HOME/t3os/ssh.config" || exit 5
                         test -z "${SSH_AUTH_SOCK:-}" || exit 6
                         for cmd; do :; done
                         case "$cmd" in
@@ -165,11 +167,39 @@ class LimaInstallTests(unittest.TestCase):
                 for name, body in stubs.items():
                     (root / name).write_text("#!/bin/sh\nset -eu\n" + body + "\n")
                     (root / name).chmod(0o755)
-                run = subprocess.run(["bash", "tests/lima-install.sh"], cwd=root, capture_output=True, text=True,
-                                     env={"PATH": f"{root}:/usr/bin:/bin", "SSH_AUTH_SOCK": "host", "result": str(status)},
+                entry = "tests/lima-install.sh" if disposable else "vm/lima.sh"
+                run = subprocess.run(["bash", entry], cwd=root, capture_output=True, text=True,
+                                     env={"PATH": f"{root}:/usr/bin:/bin", "HOME": tmp,
+                                          "SSH_AUTH_SOCK": "host", "result": str(status)},
                                      timeout=10)
                 self.assertEqual(run.returncode, status, run.stderr)
                 self.assertIn("vm/provision.sh", (root / "files").read_text().splitlines())
-                self.assertEqual((root / "events").read_text().splitlines(),
-                                 ["start", "provision", "reboot", "list", "start", "desktop", "smoke", "delete"])
+                events = ["create", "list", "start", "provision", "reboot", "list", "start", "desktop", "smoke"]
+                if disposable:
+                    events.append("delete")
+                self.assertEqual((root / "events").read_text().splitlines(), events)
+                self.assertEqual((root / ".lima/t3os").is_dir(), not disposable)
                 self.assertFalse(list(root.glob("t3os-lima.*")))
+
+    def test_existing_guest_and_unsafe_overrides_stop_before_boot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "uname").write_text("#!/bin/sh\necho Darwin arm64\n")
+            (root / "uname").chmod(0o755)
+            (root / "limactl").write_text("""#!/bin/sh
+echo "$1" >>events
+case "$1" in
+  create) exit "$existing" ;;
+  list) echo "$sharing" ;;
+  *) exit 2 ;;
+esac
+""")
+            (root / "limactl").chmod(0o755)
+            for existing, sharing in ((1, "0 false false"), (0, "1 false false"), (0, "0 true false"), (0, "0 false true")):
+                with self.subTest(existing=existing, sharing=sharing):
+                    (root / "events").write_text("")
+                    run = subprocess.run(["bash", ROOT / "vm/lima.sh"], cwd=root, capture_output=True, text=True,
+                                         env={"PATH": f"{root}:/usr/bin:/bin", "HOME": tmp,
+                                              "existing": str(existing), "sharing": sharing})
+                    self.assertEqual(run.returncode, 1, run.stderr)
+                    self.assertEqual((root / "events").read_text().splitlines(), ["create"] if existing else ["create", "list"])

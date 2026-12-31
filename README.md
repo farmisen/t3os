@@ -45,6 +45,10 @@ Everything below this was written by my LLMs, not me.
 
 ## Start
 
+**On an Apple silicon Mac**, follow the [ARM64 VM guide](vm/README.md).
+With Lima installed, run `vm/lima.sh` from this checkout to create a dedicated
+Ubuntu guest. The steps below are for installing on a physical PC.
+
 **This erases the spare PC.** Open a coding agent on your own computer: T3 Code, Claude Code or
 Codex. Paste this:
 
