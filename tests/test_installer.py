@@ -520,6 +520,12 @@ wait $two
 
 class DevToolsTests(unittest.TestCase):
     def test_a_tool_from_github_needs_a_release_tag(self):
+        self.check_release_downloads("x86_64")
+
+    def test_arm64_release_archives(self):
+        self.check_release_downloads("aarch64")
+
+    def check_release_downloads(self, cpu):
         tools = {  # its newest tag, the file of that release, and where the program is in it
             "delta": ("0.1", "delta-0.1-x86_64-unknown-linux-musl.tar.gz", "delta-0.1-x86_64-unknown-linux-musl/delta"),
             "lazygit": ("v0.2", "lazygit_0.2_Linux_x86_64.tar.gz", "lazygit"),
@@ -528,8 +534,14 @@ class DevToolsTests(unittest.TestCase):
             "just": ("0.5", "just-0.5-x86_64-unknown-linux-musl.tar.gz", "just"),
             "cloc": ("v0.6", "cloc-0.6.pl", None),
             "hyperfine": ("v0.7", "hyperfine-v0.7-x86_64-unknown-linux-musl.tar.gz", "hyperfine-v0.7-x86_64-unknown-linux-musl/hyperfine")}
+        if cpu == "aarch64":
+            def arm_asset(path):
+                return path and path.replace("Linux_x86_64", "linux_arm64").replace(
+                    "x86_64-unknown-linux-musl", "aarch64-unknown-linux-" + ("gnu" if path.startswith("delta-") else "musl"))
+
+            tools = {key: (tag, arm_asset(file), arm_asset(inner)) for key, (tag, file, inner) in tools.items()}
         stubs = dict.fromkeys("git gh tig jq btop tmux fnm ffmpeg yt-dlp tokei go bun vp pnpm opencode ccusage npx".split(), "") | {
-            "uname": '[ "$1" = -s ] && echo Linux || echo x86_64',
+            "uname": '[ "$1" = -s ] && echo Linux || echo ' + cpu,
             # A lookup answers $ANSWER with the project and its tag. A download is a real file.
             "curl": """for url; do :; done
                 case $url in

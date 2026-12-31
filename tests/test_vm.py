@@ -1,0 +1,82 @@
+"""Test VM staging in a temporary tree, without installing or starting services."""
+
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PROVISION = (ROOT / "vm/provision.sh").read_text()
+FIRSTBOOT = (ROOT / "stick/root/usr/local/sbin/t3os-firstboot").read_text()
+
+
+def function(text, name):
+    return name + "() {" + text.split("\n" + name + "() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+
+
+class GuestTests(unittest.TestCase):
+    def test_stage_runtime_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            script = 'set -euo pipefail\numask 077\nroot=$1 user=agent\n' + function(PROVISION, "stage_guest")
+            subprocess.run(["bash", "-c", script + 'stage_guest "$2"', "stage", ROOT, dest], check=True)
+            for name in ("usr/local/bin/t3os-doctor", "usr/local/sbin/t3os-firstboot",
+                         "usr/local/sbin/t3os-desktop-setup", "usr/local/bin/t3os-space"):
+                self.assertEqual((dest / name).stat().st_mode & 0o777, 0o755)
+            for name in ("usr/local/share/t3os/install-linux-user.sh", "etc/t3os/firewall.nft",
+                         "etc/systemd/user/t3os-display.service", "etc/systemd/system/t3os-firstboot.service"):
+                self.assertTrue((dest / name).is_file(), name)
+            for name in ("usr/local/lib/t3os/storage.sh", "etc/netplan", "etc/cloud", "etc/fstab",
+                         "etc/apt/sources.list.d", "etc/apt/preferences.d", "etc/apt/apt.conf.d/52t3os-kernel",
+                         "etc/systemd/system/hw-watchdog-load.service", "etc/systemd/system/cpu-performance.service"):
+                self.assertFalse((dest / name).exists(), name)
+            self.assertIn("T3OS_VM=1", (dest / "etc/t3os/settings").read_text().splitlines())
+            sudo = dest / "etc/sudoers.d/90-t3os"
+            self.assertEqual(sudo.stat().st_mode & 0o777, 0o440)
+            self.assertEqual(sudo.read_text(), "agent ALL=(ALL) NOPASSWD:ALL\n")
+            history = json.loads((dest / "var/lib/t3os/history.jsonl").read_text())
+            self.assertEqual(history["build"], (dest / "etc/t3os/build-id").read_text().strip())
+
+    def test_guest_keeps_storage_hostname_and_kernel(self):
+        steps = FIRSTBOOT.split("\nrepair_packages\n", 1)[1].split("\ncurrent=online", 1)[0]
+        script = """set -eu
+step() { echo "$1"; }
+apt=(echo)
+base_packages=(base)
+kernel_package=kernel
+unwanted_packages=(snapd)
+update-grub() { echo grub; }
+add_github_source() { :; }
+ln() { :; }
+""" + function(FIRSTBOOT, "packages") + steps.replace(". /usr/local/lib/t3os/storage.sh", ":") + "\npackages"
+        for env, expected in (({"T3OS_VM": "1"}, ["update", "full-upgrade", "install base"]),
+                              ({}, ["storage", "name", "purge --auto-remove snapd", "grub",
+                                    "update", "full-upgrade", "install base", "install kernel"])):
+            result = subprocess.run(["bash", "-c", script], check=True, text=True, capture_output=True, env=env)
+            self.assertEqual(result.stdout.splitlines(), expected)
+
+    def test_chrome_uses_the_guest_package_architecture(self):
+        setup = (ROOT / "stick/root/usr/local/sbin/t3os-desktop-setup").read_text()
+        url = next(line for line in setup.splitlines() if "dl.google.com/linux/direct/" in line)
+        for arch in ("amd64", "arm64"):
+            script = 'dpkg() { echo "$1" >&2; echo "$arch"; }\ncurl() { echo "$4"; }\n' + url
+            result = subprocess.run(["bash", "-c", script], env={"arch": arch}, text=True, capture_output=True, check=True)
+            self.assertEqual(result.stderr.strip(), "--print-architecture")
+            self.assertTrue(result.stdout.strip().endswith(f"google-chrome-stable_current_{arch}.deb"))
+
+    def test_reject_other_systems_before_writing(self):
+        checks = function(PROVISION, "check_guest").replace(". /etc/os-release", ":")
+        script = """set -eu
+fail() { echo "$1"; exit 1; }
+uname() { if [ "$1" = -s ]; then echo Linux; else echo "$cpu"; fi; }
+dpkg() { echo arm64; }
+systemd-detect-virt() { [ "$1" = "$virt" ]; }
+""" + checks + "check_guest"
+        for change, message in (({"cpu": "x86_64"}, "ARM64 Linux"), ({"ID": "debian"}, "Ubuntu Server"),
+                                ({"VERSION_ID": "24.04"}, "Ubuntu Server"), ({"virt": "none"}, "virtual machine"),
+                                ({"virt": "--container"}, "virtual machine"), ({"user": "bad name"}, "sudo")):
+            env = dict(cpu="aarch64", ID="ubuntu", VERSION_ID="26.04", virt="--vm", user="agent")
+            result = subprocess.run(["bash", "-c", script], text=True, capture_output=True, env=env | change)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(message, result.stdout)

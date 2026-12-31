@@ -78,7 +78,6 @@ name() {
   systemctl try-restart avahi-daemon 2>/dev/null || true
 }
 
-. /usr/local/lib/t3os/storage.sh
 # shellcheck source=stick/root/usr/local/lib/t3os/packages.sh
 . /usr/local/lib/t3os/packages.sh
 
@@ -129,13 +128,15 @@ tailscale_join() {
 # After an install with the package layer (stick/layer.sh), most of this is there already, and
 # apt gets only what is newer.
 packages() {
-  "${apt[@]}" purge --auto-remove "${unwanted_packages[@]}"
-  update-grub
+  if [[ ${T3OS_VM:-0} != 1 ]]; then
+    "${apt[@]}" purge --auto-remove "${unwanted_packages[@]}"
+    update-grub
+  fi
   add_github_source
   "${apt[@]}" update
   "${apt[@]}" full-upgrade
   "${apt[@]}" install "${base_packages[@]}"
-  "${apt[@]}" install "$kernel_package"
+  [[ ${T3OS_VM:-0} == 1 ]] || "${apt[@]}" install "$kernel_package"
   ln -sf /usr/bin/fdfind /usr/local/bin/fd
 }
 
@@ -244,8 +245,12 @@ sysctl -q vm.dirty_expire_centisecs=100 vm.dirty_writeback_centisecs=100
 current=repair_packages
 repair_packages
 
-step storage "setting up swap, T3 Code and /home"
-step name "setting the hostname"
+# A provisioned VM already has storage, a hostname and a console login.
+if [[ ${T3OS_VM:-0} != 1 ]]; then
+  . /usr/local/lib/t3os/storage.sh
+  step storage "setting up swap, T3 Code and /home"
+  step name "setting the hostname"
+fi
 current=online
 online
 step record "recording the version"
