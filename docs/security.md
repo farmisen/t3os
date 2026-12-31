@@ -18,14 +18,15 @@ Never sign in to your email, your bank or your password manager on this PC.
 
 | From | What they reach |
 |---|---|
-| Your home network | SSH, with your key only. The name `t3os.local`. T3 Code, with a pairing code. Each server that listens on all addresses. |
+| Your home network | SSH, with your key only. The name `t3os.local`. T3 Code when enabled, with a pairing code. Each server that listens on all addresses. |
 | Your tailnet | The same, and the agent screens |
 | The internet | SSH, with your key only, and Tailscale's own port. Most home routers block these too. |
 
 - **Agent screens** use VNC. They listen on the PC itself and on your tailnet.
   One password of 8 characters opens all of them. Limit access in your
   [Tailscale policy](https://tailscale.com/kb/1018/acls) if you share your tailnet.
-- **T3 Code** accepts connections from your own network and your tailnet, on port 3773.
+- **herdr** uses the same key-only SSH connection. It needs no additional network port.
+- **T3 Code**, when enabled, accepts connections from your own network and your tailnet, on port 3773.
   Each device needs a pairing code. On your own network the connection is plain HTTP, so
   somebody on the same network could read it. In an office or a dorm, turn this off with
   `ssh t3os t3 up --no-lan`, and use Tailscale or T3 Connect. Pairing over Tailscale HTTPS
@@ -151,7 +152,7 @@ T3 Code, Claude Code, Codex and Chrome have their own rules.
    This signs out `gh` on your other computers too.
 4. Revoke the Claude and Codex logins in your account settings, and any API key
    that was on the PC.
-5. Remove the PC in T3 Code under **Settings → Environments**.
+5. If enabled, remove the PC in T3 Code under **Settings → Environments**.
 6. Change your Wi-Fi password if the stick had it.
 7. If you set `T3OS_PASSWORD_HASH`, change that password everywhere you use it. On a PC that
    you still have, run `ssh -t t3os 'sudo passwd $USER'`.
@@ -160,29 +161,19 @@ T3 Code, Claude Code, Codex and Chrome have their own rules.
 
 - It allows unprivileged user namespaces, which Ubuntu blocks. Browsers need them
   for their own sandbox.
-- It takes the Linux kernel from the next Ubuntu release. Canonical signs it, so
+- The USB installer takes the Linux kernel from the next Ubuntu release. Canonical signs it, so
   Secure Boot can stay on.
 - It adds the package sources of Tailscale, GitHub CLI and Google Chrome, and
   installs their updates each day.
-- The packages of Ubuntu, GitHub CLI and Tailscale come already installed, in one file of
-  the release, `t3os-packages.squashfs`. The Release workflow on GitHub builds it from
-  their package sources, and `t3os-packages.txt` in the release lists what is inside.
-  `stick/build.sh` accepts the file only if it has the hash in `stick/layer.sha256`. To
-  check that it is the file of the release:
-
-  ```sh
-  gh release verify-asset "v$(sed -n 's/^version=//p' ~/t3os/VERSION)" \
-    ~/t3os/stick/.cache/t3os-packages.squashfs --repo pingdotgg/t3os
-  ```
-
-  If you do not want it, set `T3OS_LAYER=none` when you make the stick. The PC then
-  downloads the packages itself.
+- A USB build from a clone has no prebuilt package layer by default. The
+  box downloads the packages on first boot.
 - It turns off sleep, runs the processor at full speed, restarts after a kernel
   crash, prefers IPv4, and removes snap. On a laptop it stops charging at 80%.
-- First boot runs the installers of Claude Code, Codex, T3 Code and some dev
-  tools from their own websites. t3os does not check what is in them.
+- First boot runs installers from the providers for Claude Code, Codex,
+  development tools and, if selected, T3 Code. The optional herdr installer
+  verifies a pinned SHA-256 checksum and installs hooks for both agents.
 
-t3os collects no usage data. It only [counts installs](#what-t3os-sends). Ubuntu and the
+The [USB install ping](#what-t3os-sends) is opt-in. Ubuntu and the
 tools on it have their own rules, for example [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/telemetry.md).
 
 ## Report a security problem

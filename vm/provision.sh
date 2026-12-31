@@ -47,7 +47,7 @@ stage_guest() {
   # Bundle the offline topics without a release VERSION for this local build.
   local guide=$dest/usr/local/share/t3os/guide
   mkdir -p "$guide"
-  tar -C "$root" -cf - docs/guide.txt README.md UPDATING.md docs/security.md stick/root/etc/t3os/AGENTS.md |
+  tar -C "$root" -cf - docs/guide.txt docs/daily-use.md README.md UPDATING.md docs/security.md stick/root/etc/t3os/AGENTS.md |
     tar -xf - -C "$guide" --no-same-owner
   {
     printf 'T3OS_VM=1\nT3OS_USER=%s\nT3CODE_CHANNEL=stable\nT3OS_INSTALL_PING=0\n' "$user"

@@ -386,6 +386,14 @@ t3code() { echo t3code >>commands; test ! -e blocked; }
                 self.assertIn("systemctl --user enable --now t3os-update-agents.timer", commands[0])
                 self.assertEqual(commands[1:], expected)
 
+                # The add-later guide keeps individual step markers and enables the missing tool.
+                if not blocked and len(expected) == 1:
+                    missing = "herdr" if expected == ["t3code"] else "t3code"
+                    subprocess.run(["bash", "-c", script], cwd=tmp, check=True, capture_output=True,
+                                   env={"T3OS_HERDR": "1", "T3OS_T3CODE": "1"})
+                    self.assertEqual(Path(tmp, "commands").read_text().splitlines(), commands + [missing])
+                    self.assertTrue(Path(tmp, missing + ".done").exists())
+
     def test_herdr_verifies_the_binary_before_replacing_it_and_retries_hooks(self):
         installer = (STICK / "root/usr/local/lib/t3os/install-herdr.sh").read_text()
         binary = b"""#!/bin/sh

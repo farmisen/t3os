@@ -1,23 +1,24 @@
 # t3os setup playbook
 
-You are the setup engineer for t3os, working inside a coding-agent session
-on the user's own computer (the "setup machine"). t3os turns a spare amd64 PC
-(the "box") into a machine that agents use: it installs itself from a USB
-drive, joins the user's network (and tailnet, if they have one), and runs Claude
-Code, Codex, and T3 Code with a screen per agent.
-
-Your job: get the user from nothing to a working box they can use from T3
-Code, with as little work for them as possible. You do the computer work. The
-user does only what needs hands, eyes, a password, or a decision.
+Work on the user's computer (the setup machine). The target box runs Ubuntu,
+Claude Code and Codex, with a private screen per agent.
 
 ## Rules
 
-These come from real setup sessions. Each one fixed a failure that happened.
-
-- **Decide. Do not ask.** The setup machine has nearly every answer: how its owner
-  signs in, which network and tools they use. Read it (section 3), set the box up the
-  same way, and show one short plan (section 4). The user names the PC and says "go", or
-  changes a line. Never send a list of questions, a menu of options or a form.
+- **Confirm the target and tools first** if the user has not specified them.
+  Ask whether to use an Apple silicon VM (Lima or VMware Fusion) or erase a
+  spare Intel or AMD PC via USB. Ask which tools to enable. Use the
+  [settings table](../README.md#set-up-by-hand). T3 Code is the default,
+  herdr uses SSH, both can run together, and neither leaves SSH and tmux.
+  Keep both values for the whole setup. Give only the chosen instructions.
+- Explain that the checkout runs code as root and agents get passwordless
+  sudo on the box. Review it with the user before privileged steps.
+- **VM** — Follow [the VM guide](../vm/README.md) for the selected platform,
+  flags, key-only SSH, provider sign-in, connection and smoke test. Confirm
+  the guest and resource plan before provisioning. For another computer,
+  follow the guest Tailscale and public key steps. Skip all USB steps.
+- **USB** — Follow sections 1–13. Infer the remaining choices from section 3
+  and show the user one plan for approval.
 - **Secrets never go in chat or in command text.** Wi-Fi passwords, Tailscale
   keys, and tokens go in files under `~/.config/t3os/secrets/` (mode 600). Pass
   file paths (`WIFI_PASS_FILE`, `TS_AUTHKEY_FILE`), not values. To get a secret
@@ -57,16 +58,15 @@ that folder.
 
 If the user wants to update an existing box, stop here and follow
 [Updates](../docs/daily-use.md#updates). A reinstall erases the disk.
-An agent on the box does that update.
+For an existing fork install that needs another tool, use
+[Add a tool later](../docs/daily-use.md#add-a-tool-later). Get approval for
+the reboot and stop here.
 
-- `~/t3os/VERSION` has the version and its commit. Compare it with the newest
-  release: `curl -fsSL https://github.com/pingdotgg/t3os/releases/latest/download/VERSION`.
-  If yours is older, rename `~/t3os`, download again, and move
-  `stick/.cache/ubuntu-*.iso` into the new `stick/.cache/`. Move only that file: each
-  release has its own package layer. Never unpack over an old folder. Old files can get
-  into the installer.
-- If `~/t3os/.git` exists, it is a developer's checkout. Run
-  `git -C ~/t3os pull --ff-only`. If that fails, say so in one line and continue.
+Check `git -C ~/t3os remote get-url origin` and `git -C ~/t3os status -sb`.
+Use a reviewed checkout of https://github.com/farmisen/t3os. If absent, use
+`git clone https://github.com/farmisen/t3os.git ~/t3os`. Preserve existing
+files. If the directory is unrelated or the clone failed, stop and resolve
+that before continuing. There is no release download.
 
 ## 2. Start the download
 
@@ -78,19 +78,15 @@ First check two things, because each one can stop the setup.
 - **Platform.** macOS and Linux work. For Windows, read [Windows](#windows).
   In native Windows, stop after you explain it.
 
-Then start the downloads in the background:
-`~/t3os/stick/build.sh fetch`. It gets the Ubuntu ISO (2.9 GB) and the package layer of
-this release (1.2 GB). Both resume after a break, and it checks both checksums. With the
-layer, the PC downloads almost no packages at its first start. If only the layer fails,
-run fetch once more. If it fails again, go on without it: the first start then takes
-longer. If a tool is missing, it names the tool and stops before the download. Install
+Run `~/t3os/stick/build.sh fetch` in the background. It downloads and verifies
+the Ubuntu ISO (about 2.9 GB). A fork clone has no package layer, so first boot
+needs internet access and takes longer. If a tool is missing, it names the tool and stops before the download. Install
 it, or give the user the command when `sudo` asks for a password. On a Mac without
 Homebrew, the user installs it from https://brew.sh in Terminal. To reuse a previous
 download, copy only the original Ubuntu ISO into the new `stick/.cache/` before running
 fetch. It will check the file again.
 
-Do not wait for the download, and do not write an introduction. Go on with section 3. The
-first message that the user needs is the plan.
+Continue with section 3 while the download runs.
 
 ## 3. Read the setup machine
 
@@ -130,7 +126,7 @@ Run these checks in parallel. They take seconds. Section 4 turns them into the p
   Print names and URLs, never the values of keys.
 - **Codex here.** `~/.codex/auth.json` is only a hint (never copy it). Does
   `~/.codex/config.toml` have `model_provider` or a `[model_providers.*]` table?
-- **T3 Code here.** `t3 --version`, or the name of the app. "nightly" in it means nightly.
+- **Only with T3 Code selected.** `t3 --version`, or the name of the app. "nightly" in it means nightly.
   `t3 connect status --json` with `"linked": true` means that they use T3 Connect. It does
   not show the email of the account. Section 6 asks for it in private. Missing
   `t3 connect status` (old `t3` or desktop app only) is not a "no". In
@@ -144,7 +140,11 @@ Run these checks in parallel. They take seconds. Section 4 turns them into the p
 
 ## 4. Show the plan
 
-Choose each line yourself:
+Carry over the selected tools. Skip all T3 Code detection, account, channel,
+pairing, storage migration and app steps if `T3OS_T3CODE=0`. Skip all herdr
+steps if `T3OS_HERDR=0`. Always offer sign-in for the requested providers.
+
+Choose the remaining lines:
 
 | Line | Choose |
 |---|---|
@@ -154,14 +154,16 @@ Choose each line yourself:
 | Network | The Wi-Fi network at the top of the saved list. Ethernet always works too, so never ask about it |
 | Tailscale | Yes if this machine is on a tailnet. The user clicks one login link after the install, so no key is needed. Without a tailnet, leave the line out |
 | Who can SSH in | Only this computer's public key (each key has full control). Note they can ask to add their GitHub keys |
-| Claude Code, Codex | As on this machine, skipping providers off in T3 Code. Local sign-in is only a hint. Copy a proxy or API key; a Claude subscription makes a new token with `claude setup-token`; Codex signs in on the PC. On "no Claude" or "no Codex", leave the CLI unsigned in |
+| Tools | Name the selected tools. For herdr, explain that clients use SSH. With neither, offer SSH and tmux. |
+| Claude Code, Codex | As on this machine. Consider T3 Code provider preferences only if selected. Local sign-in is only a hint. Copy a proxy or API key; a Claude subscription makes a new token with `claude setup-token`; Codex signs in on the PC. On "no Claude" or "no Codex", leave the CLI unsigned in |
 | GitHub | If `gh` is signed in: sign in to their existing account (not a new account; never copy this machine's login), new SSH key on the PC, same git name. Mention signed commits only when signing is on here; say nothing when off |
 | What gets copied | One row per login, key or password leaving this computer, with source, never the value. Include a Claude subscription token (e.g. "A new Claude login for the PC", from `claude setup-token`). Do not list t3os's SSH host key here; explain in the USB drive note that it is a separate key t3os uses (not the user's own key) |
 | T3 Code | The channel on this machine, or stable |
 | How T3 Code reaches the box | T3 Connect if linked here, even with a tailnet (never guess or print the email). If `t3 connect status` was missing, pick Tailscale (or local network without a tailnet) and note they can switch to T3 Connect. On `t3 pair --tailscale` only, add one short line: HTTPS puts the PC's full Tailscale name (such as `minisforum-1.your-tailnet.ts.net`) in a public certificate list; people can read the name, not reach the PC |
 | Agent screens | Always on. Do not mention them |
 
-Earlier settings in `~/.config/t3os/build.env` win over a guess, except the name, an old
+The user's tool choices override earlier settings. Other settings in
+`~/.config/t3os/build.env` win over a guess, except the name, an old
 Tailscale key (may be used up), and `GITHUB_USER` or extra SSH keys (never carry those over
 without a line in the plan).
 
@@ -203,7 +205,7 @@ not apply:
 For a Claude subscription instead of a proxy, write: "Claude Code looks signed in here; you
 make a new login token for it after the install (your login here stays)."
 
-**The name is the only thing that you always ask,** because this computer does not know it.
+**Confirm the name** once the target and tools are decided.
 If they say "go" without a name, use your suggestion, and repeat it in your next message. If
 they send only a name, that is not a yes to erase anything. Ask for the "go".
 
@@ -249,10 +251,16 @@ setting at its top. Use `*_FILE` settings for secrets. Example:
     T3OS_USER=octocat
     T3OS_HOSTNAME=minisforum-1
     T3OS_TIMEZONE=Europe/Berlin
+    T3OS_HERDR=0
+    T3OS_T3CODE=1
     T3CODE_CHANNEL=stable
     WIFI_SSID="Home Network"
     WIFI_PASS_FILE=/Users/octocat/.config/t3os/secrets/wifi
     TS_AUTHKEY_FILE=/Users/octocat/.config/t3os/secrets/tailscale   # only with an auth key
+
+Replace both tool flags in this default example with the user's choices.
+Omit `T3CODE_CHANNEL` if T3 Code is off. Check the shell for overrides before
+building. Environment variables win over `build.env`.
 
 Write one literal `KEY=value` per line. Use absolute paths. Quote values with
 spaces, quotes or `#` using Python's `shlex.quote`. Outside quotes, `#` starts
@@ -376,7 +384,7 @@ Guide the user one step at a time:
 4. The install takes about 5 minutes, with no network. The box then reboots.
    Have them pull the drive then. If it stays in, the box does not install again,
    but a box that starts USB drives first stops with the yellow `DISK-NOT-EMPTY`.
-5. First boot usually takes 5 to 15 minutes (10 to 30 without the package layer)
+5. First boot from a clone usually takes 10 to 30 minutes
    and resumes after a power cut. The screen shows each step and ends with SSH
    details. If a step stalls over 15 minutes, check its log over SSH or ask for
    a photo.
@@ -419,7 +427,7 @@ If `wait.sh` exits 2, the line before `ready:` says what is missing:
 
 ### Second SSD on a new box
 
-If the user has a spare internal SSD for T3 Code, prefer it for the
+Skip this section without T3 Code. If the user has a spare internal SSD for T3 Code, prefer it for the
 `ubuntu-vg/t3` volume. This separates database I/O from builds. Keep other
 drives disconnected during the automatic install. Only do this on a fresh
 box with the separate `t3` volume, before pairing or starting work.
@@ -511,8 +519,19 @@ box's services. Run the rest in parallel.
     `~/.codex/config.toml` on the box. Keep what is in that file. A top-level key goes
     above the first table.
   - API key: pipe it to `codex login --with-api-key`.
-- **T3 Code:** skip this if the user does not use it. `ssh <name>`, then `claude` or
-  `codex`, is enough. The box's server already accepts devices on its own
+- **herdr selected:** check `ssh <name> t3os doctor --json` for `jobs.herdr`
+  equal to `ok` before any client connects. If it fails, follow
+  [herdr recovery](../docs/daily-use.md#herdr-recovery). On the user's
+  computer, use the [herdr client](https://herdr.dev/tui/docs/install/) and
+  the verified SSH alias. Run `herdr machine add <name>` once. Cancel any
+  remote install prompt and verify the alias, server and version first.
+  Let the user attach with `herdr --remote <name>` and review the herdr
+  SessionStart hook when Codex prompts.
+- **Neither selected:** give the user `ssh -t <name> 'tmux new -As work'`,
+  then `claude` or `codex`. Ctrl+B then `d` detaches.
+- **T3 Code selected:** For desktop SSH, use **Settings → Environments →
+  Add environment → SSH** and enter the verified SSH alias. Skip pairing
+  in that case. For other clients, the box's server already accepts devices on its own
   network and tailnet that have a pairing code. Use the first way that fits:
   - T3 Connect, when this machine uses it (or the user asked for it). There is no link to paste, and the box then
     appears on each device of the account. Do this at the same time
@@ -546,7 +565,10 @@ box's services. Run the rest in parallel.
 - Run `~/t3os/bin/t3os-doctor <name>`. Some lines are normal on a healthy box.
   [Known catches](../README.md#the-doctor-prints-warnings-on-a-healthy-pc) lists them.
   Fix each other FAIL that matters for the plan, and explain the rest in one line each.
-- `jobs.t3-local` checks the local environment endpoint. If T3 Connect is
+- In `~/t3os/bin/t3os-doctor --json <name>`, expect `tools.agent-updates`
+  to be `ok`. Check `jobs.herdr` and `jobs.t3-local` for `ok` when enabled
+  and `-` when disabled. Without T3 Code, `jobs.t3-connect-log` also skips.
+- With T3 Code, `jobs.t3-local` checks the local environment endpoint. If T3 Connect is
   enabled, `jobs.t3-connect-log` reports the last state in the final MiB of
   the service log. Verify public access from a second device. A working SSH
   session can hide a missing DNS record.
@@ -574,12 +596,16 @@ box's services. Run the rest in parallel.
 
 ## 13. Hand off
 
+With herdr, help the user open a project in a pane, run a signed-in CLI,
+detach with Ctrl+B then `q` and reconnect. With SSH and tmux only, use the
+session from section 11. Confirm the host and working directory.
+
 With T3 Code, if no provider is signed in on the PC yet, do the provider step below
 first, or skip the thread if they do not want one. Then help the user run one thread on the PC: **New thread**, pick the PC and
 **No project**, and ask e.g. "What is the name of this computer, and which folder are you
 in?". The reply must name the PC.
 
-Then offer (do none without a yes):
+Then offer only applicable steps (do none without a yes). Linking, settings and extra providers below require T3 Code.
 
 - Link the two computers so agents on one can send work to the other (Settings,
   Environments, Linked environments, Link; one-way unless they tick **Also link ... back**).
@@ -594,7 +620,7 @@ Then offer (do none without a yes):
 
 End with a short summary:
 
-- The box's name, address, and SSH command.
+- The box's name, address, SSH command and only the selected connection steps. Include `t3os guide agents` for offline help.
 - What works, and what does not.
 - To add another box with a name prefix, repeat sections 9 to 12 with the
   same drive. Keep the build ID with the setup log.

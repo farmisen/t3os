@@ -14,6 +14,17 @@ layout and swap. It sends no t3os install ping.
 
 ## Choose how to run agents
 
+On the Mac, use Git to get the fork if you have not already cloned it.
+
+```sh
+git clone https://github.com/farmisen/t3os.git ~/t3os
+cd ~/t3os
+```
+
+Review the checkout before provisioning. Its scripts run as root in the guest.
+To add either tool on an existing guest, follow [Add a tool later](../docs/daily-use.md#add-a-tool-later)
+instead of provisioning again.
+
 Choose one command for a fresh Lima guest. Claude Code, Codex and their
 hourly updates are available in every configuration.
 
@@ -29,20 +40,17 @@ for example `sudo T3OS_HERDR=1 T3OS_T3CODE=0 bash t3os/vm/provision.sh`.
 Both installers accept only `0` or `1` and save the choices in
 `/etc/t3os/settings`.
 
-If you enabled herdr, check that `jobs.herdr` is OK in the guest's `t3os doctor` before using
-`herdr machine add lima-t3os` on the Mac with the SSH alias below. If the
-service is down, a client can start a separate server outside systemd.
-On first use, review the herdr SessionStart hook when Codex asks.
+After provisioning, set up SSH and [sign in to your agents](#sign-in-to-your-agents).
+Use only the connection steps for the tools you selected. For SSH and tmux alone,
+use `ssh -t lima-t3os 'tmux new -As work'` and run `claude` or `codex`.
+For VMware, substitute your SSH alias for `lima-t3os` throughout.
 
 ## Lima on an Apple silicon Mac
 
 Install [Lima](https://lima-vm.io/docs/installation/) with the Ubuntu 26.04
 image template. Allow 4 CPUs, 8 GiB of memory, a 64 GiB sparse disk and
-several GB of downloads. Run this from the root of your checkout:
-
-```sh
-vm/lima.sh
-```
+several GB of downloads. Run **one** command from the table above in the
+root of your checkout.
 
 This creates a VM named `t3os`, provisions it, waits through both reboots,
 registers the desktop tools and runs the smoke test. It uses Lima's SSH
@@ -75,6 +83,67 @@ Host *
 
 Verify the alias with `ssh lima-t3os 'claude --version && codex --version'`.
 For a terminal session, run `ssh -t lima-t3os tmux`.
+
+### Reach the guest from another computer
+
+`lima-t3os` on the Mac uses a local port and a private Lima key. Leave both
+on the host. Join the **guest itself** to the same tailnet as the other
+computer. No router port forward or Tailscale SSH is needed. This uses the
+guest's existing key-only OpenSSH server.
+
+1. On the hosting Mac, run the following. Follow the sign-in link privately.
+   Note the guest's login, tailnet address and SSH host key fingerprint.
+
+   ```sh
+   ssh -t lima-t3os 'sudo tailscale up --operator="$USER"'
+   ssh lima-t3os 'whoami && tailscale ip -4 && ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'
+   ```
+
+2. On the other computer, use its own SSH key. If needed, create one with
+   `ssh-keygen -t ed25519`. Transfer **only** its `~/.ssh/id_ed25519.pub`
+   to a new file named `~/guest-client.pub` on the Mac. Compare the output
+   of `ssh-keygen -lf` on both copies. This key grants passwordless sudo
+   inside the guest. From the Mac, authorize the verified key:
+
+   ```sh
+   ssh lima-t3os 'umask 077 && mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys' < ~/guest-client.pub
+   ```
+
+3. On the other computer, add this entry near the top of `~/.ssh/config`.
+   Substitute the address and login from step 1. Your tailnet policy must
+   permit this client to reach the guest on TCP 22.
+
+   ```sshconfig
+   Host t3os-vm
+       HostName <guest-tailnet-address>
+       User agent
+       IdentityFile ~/.ssh/id_ed25519
+       IdentitiesOnly yes
+       ForwardAgent no
+   ```
+
+4. Run `ssh t3os-vm hostname`. Check the host key fingerprint against step 1
+   before accepting it. Use `t3os-vm` in place of `lima-t3os` on this computer,
+   including in the connection and [port forwarding](../docs/daily-use.md#give-it-work)
+   examples. Keep the guest and its host running.
+
+### Connect herdr
+
+On the client computer, [install herdr](https://herdr.dev/tui/docs/install/).
+Run `ssh lima-t3os t3os doctor --json` and check that `jobs.herdr` is `ok`
+before attaching. If the service is down, a client can start a separate
+server. [Check the service](../docs/daily-use.md#herdr-recovery) first.
+
+```sh
+herdr machine add lima-t3os
+herdr --remote lima-t3os
+```
+
+If asked to install herdr on the guest, cancel and check the SSH alias,
+`ssh lima-t3os herdr --version` and client compatibility. In a pane, open
+your project and run `claude` or `codex`. Review the herdr SessionStart hook
+when Codex asks. Press Ctrl+B then `q` to detach. Repeat the second command
+to reconnect. See `t3os guide agents` inside the guest for offline help.
 
 ### Connect T3 Code on your Mac
 
@@ -161,11 +230,13 @@ and the VM's address, or use an SSH alias. Connect once with
 
 From the root of this checkout, verify key login and copy the runtime files
 and offline guide. This works with uncommitted changes. Use a new guest each time.
+The last command below uses the default tools. To change them, put the flags
+from [Choose how to run agents](#choose-how-to-run-agents) immediately after `sudo`.
 
 ```sh
 ssh -o BatchMode=yes "$guest" 'test "$(uname -m)" = aarch64 && mkdir t3os'
 COPYFILE_DISABLE=1 tar -cf - vm/provision.sh VERSION bin/t3os-doctor stick/root stick/install-linux-user.sh \
-  README.md UPDATING.md docs/guide.txt docs/security.md |
+  README.md UPDATING.md docs/guide.txt docs/daily-use.md docs/security.md |
   ssh "$guest" 'tar -xf - -C t3os'
 ssh -t "$guest" 'sudo bash t3os/vm/provision.sh && sudo reboot'
 ```
@@ -206,8 +277,8 @@ password is in `~/.config/t3os/vnc-password` on the Mac by default. If SSH
 reports that the address is in use, change 15999 in both the command and the
 VNC URL. Press Ctrl-C in Terminal to close the tunnel.
 
-Run `t3os guide` inside the guest to list help topics. The guide always uses
-the copy installed from your checkout, even if a release was cached earlier.
+Run `t3os guide` inside the guest to list help topics. Use `t3os guide agents`
+for connections and updates. The guide always uses the copy installed from your checkout, even if a release was cached earlier.
 
 The smoke test checks first-boot records and the offline guide, then runs
 the installed CLIs. It requires the doctor to confirm the firewall, hourly

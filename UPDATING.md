@@ -23,7 +23,7 @@ For an ARM64 VM, keep the current guest and follow [Trying a newer t3os build](v
 ## Install and verify
 
 On the build computer, run `cd t3os-refresh`. Use the tools listed in step 1 of
-the manual guide and skip the release download. Start at
+the manual guide and skip the clone you already made. Start at
 [Write the settings](docs/setup-by-hand.md#2-write-the-settings).
 Review your existing build settings before building and flashing the stick.
 
