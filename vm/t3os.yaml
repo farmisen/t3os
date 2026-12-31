@@ -16,6 +16,13 @@ mounts: []
 ssh:
   loadDotSSHPubKeys: false
   forwardAgent: false
+# Tailscale on the Mac may already be using this UDP port.
+portForwards:
+  - guestPort: 41641
+    guestIP: "0.0.0.0"
+    guestIPMustBeZero: false
+    proto: udp
+    ignore: true
 propagateProxyEnv: false
 containerd:
   system: false
