@@ -15,6 +15,10 @@ import arm64_vm_smoke as smoke
 ROOT = Path(__file__).resolve().parents[1]
 PROVISION = (ROOT / "vm/provision.sh").read_text()
 FIRSTBOOT = (ROOT / "stick/root/usr/local/sbin/t3os-firstboot").read_text()
+GUIDE_FILES = {"docs/guide.txt"} | {
+    line.split()[1].split("#")[0] for line in (ROOT / "docs/guide.txt").read_text().splitlines()
+    if line.strip() and not line.startswith("#")
+}
 
 
 def function(text, name):
@@ -43,6 +47,11 @@ class GuestTests(unittest.TestCase):
             self.assertEqual(sudo.read_text(), "agent ALL=(ALL) NOPASSWD:ALL\n")
             history = json.loads((dest / "var/lib/t3os/history.jsonl").read_text())
             self.assertEqual(history["build"], (dest / "etc/t3os/build-id").read_text().strip())
+            guide = dest / "usr/local/share/t3os/guide"
+            self.assertFalse((guide / "VERSION").exists())
+            for name in GUIDE_FILES:
+                self.assertEqual((guide / name).read_bytes(), (ROOT / name).read_bytes(), name)
+                self.assertEqual((guide / name).stat().st_mode & 0o777, 0o644)
 
     def test_guest_keeps_storage_hostname_and_kernel(self):
         steps = FIRSTBOOT.split("\nrepair_packages\n", 1)[1].split("\ncurrent=online", 1)[0]
@@ -153,10 +162,9 @@ class LimaInstallTests(unittest.TestCase):
                                     (True, "restart"), (True, "second smoke"), (True, "vnc")):
             with self.subTest(disposable=disposable, failure=failure), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
-                for folder in ("tests", "vm", "stick/root", "bin"):
-                    (root / folder).mkdir(parents=True)
                 for name in ("VERSION", "vm/provision.sh", "vm/t3os.yaml", "bin/t3os-doctor",
-                             "stick/install-linux-user.sh", "tests/arm64_vm_smoke.py"):
+                             "stick/install-linux-user.sh", "tests/arm64_vm_smoke.py", *GUIDE_FILES):
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
                     (root / name).write_text(name)
                 script = (ROOT / "tests/lima-install.sh").read_text().replace("/tmp/t3os-lima.", "./t3os-lima.")
                 if disposable and failure in (None, "vnc"):
@@ -236,7 +244,9 @@ class LimaInstallTests(unittest.TestCase):
                                      timeout=10)
                 expected = {None: 0, "smoke": 42, "restart": 1, "second smoke": 43, "vnc": 1}
                 self.assertEqual(run.returncode, expected[failure], run.stderr)
-                self.assertIn("vm/provision.sh", (root / "files").read_text().splitlines())
+                files = (root / "files").read_text().splitlines()
+                self.assertIn("vm/provision.sh", files)
+                self.assertFalse(GUIDE_FILES.difference(files))
                 events = ["create", "list", "start", "provision", "reboot", "list", "start", "desktop", "smoke"]
                 if disposable:
                     if failure != "smoke":

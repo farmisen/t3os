@@ -4,6 +4,7 @@ import json
 import platform
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # A VM may have no hardware watchdog, Tailscale login or filesystem snapshots.
@@ -54,6 +55,10 @@ def main():
     if platform.system() != "Linux" or platform.machine() != "aarch64":
         sys.exit("Run this check inside the ARM64 Linux guest")
     check_first_boot(Path("/"))
+    # Force the install copy even if a previous run cached a release.
+    with tempfile.TemporaryDirectory() as home:
+        offline = {"HOME": home, "PATH": "/usr/local/bin:/usr/bin:/bin", "T3OS_RELEASES_URL": "http://127.0.0.1:9"}
+        subprocess.run(["t3os", "guide", "catches"], env=offline, check=True, timeout=10, stdout=subprocess.DEVNULL)
     for tool in ("claude", "codex", "t3", "google-chrome"):
         subprocess.run([tool, "--version"], check=True, timeout=30)
     # The doctor exits 1 even when only an optional feature is unavailable.

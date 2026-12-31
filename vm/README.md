@@ -90,12 +90,13 @@ and the VM's address, or use an SSH alias. Connect once with
 
 ### Provision the VMware guest from the Mac
 
-From the root of this checkout, verify key login and copy just the runtime files.
-This works with uncommitted changes. Use a new guest each time.
+From the root of this checkout, verify key login and copy the runtime files
+and offline guide. This works with uncommitted changes. Use a new guest each time.
 
 ```sh
 ssh -o BatchMode=yes "$guest" 'test "$(uname -m)" = aarch64 && mkdir t3os'
-COPYFILE_DISABLE=1 tar -cf - vm/provision.sh VERSION bin/t3os-doctor stick/root stick/install-linux-user.sh |
+COPYFILE_DISABLE=1 tar -cf - vm/provision.sh VERSION bin/t3os-doctor stick/root stick/install-linux-user.sh \
+  README.md UPDATING.md docs/guide.txt docs/security.md |
   ssh "$guest" 'tar -xf - -C t3os'
 ssh -t "$guest" 'sudo bash t3os/vm/provision.sh && sudo reboot'
 ```
@@ -136,10 +137,15 @@ password is in `~/.config/t3os/vnc-password` on the Mac by default. If SSH
 reports that the address is in use, change 15999 in both the command and the
 VNC URL. Press Ctrl-C in Terminal to close the tunnel.
 
-The smoke test checks first-boot records, runs the installed CLIs and requires
-the doctor to confirm the firewall, T3 Code server, browser click, VNC, agent
-screens and desktop MCP configuration. It exits nonzero if any required check
-fails or is missing. For the full report, run `t3os doctor` inside the guest.
+Run `t3os guide` inside the guest to list help topics. If GitHub is unreachable
+and there is no cached release, `t3os guide catches` and `t3os guide firewall`
+use the copy installed from your checkout.
+
+The smoke test checks first-boot records and the offline guide, then runs
+the installed CLIs. It requires the doctor to confirm the firewall, T3 Code
+server, browser click, VNC, agent screens and desktop MCP configuration.
+It exits nonzero if any required check fails or is missing. For the full
+report, run `t3os doctor` inside the guest.
 
 The doctor can flag missing hardware watchdogs, limited swap and missing
 reflinks on ext4. Budget extra disk space for copies on such filesystems.

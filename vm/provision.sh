@@ -44,6 +44,11 @@ stage_guest() {
   ) | tar -xf - -C "$dest" --no-same-owner
   cp "$root/bin/t3os-doctor" "$dest/usr/local/bin/"
   cp "$root/stick/install-linux-user.sh" "$dest/usr/local/share/t3os/"
+  # Bundle the offline topics without a release VERSION for this local build.
+  local guide=$dest/usr/local/share/t3os/guide
+  mkdir -p "$guide"
+  tar -C "$root" -cf - docs/guide.txt README.md UPDATING.md docs/security.md stick/root/etc/t3os/AGENTS.md |
+    tar -xf - -C "$guide" --no-same-owner
   printf 'T3OS_VM=1\nT3OS_USER=%s\nT3CODE_CHANNEL=stable\nT3OS_INSTALL_PING=0\n' "$user" >"$dest/etc/t3os/settings"
   local build version stage
   build=$(date -u +%Y%m%d-%H%M%S)
