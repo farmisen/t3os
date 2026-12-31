@@ -2,8 +2,11 @@
 
 import json
 import shutil
+import socket
 import subprocess
+import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -130,9 +133,24 @@ class SmokeTests(unittest.TestCase):
 
 
 class LimaInstallTests(unittest.TestCase):
+    def vnc_server(self, auth):
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        server.settimeout(10)
+
+        def reply():
+            with server.accept()[0] as client:
+                client.settimeout(5)
+                client.sendall(b"RFB 003.008\n")
+                if client.recv(12, socket.MSG_WAITALL) == b"RFB 003.008\n":
+                    client.sendall(auth)
+
+        threading.Thread(target=reply, daemon=True).start()
+        return server.getsockname()[1]
+
     def test_setup_keeps_the_guest_and_the_disposable_test_deletes_it(self):
-        for disposable, status in ((False, 0), (False, 42), (True, 0), (True, 42)):
-            with self.subTest(disposable=disposable, status=status), tempfile.TemporaryDirectory() as tmp:
+        for disposable, failure in ((False, None), (False, "smoke"), (True, None), (True, "smoke"), (True, "vnc")):
+            with self.subTest(disposable=disposable, failure=failure), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 for folder in ("tests", "vm", "stick/root", "bin"):
                     (root / folder).mkdir(parents=True)
@@ -140,6 +158,11 @@ class LimaInstallTests(unittest.TestCase):
                              "stick/install-linux-user.sh", "tests/arm64_vm_smoke.py"):
                     (root / name).write_text(name)
                 script = (ROOT / "tests/lima-install.sh").read_text().replace("/tmp/t3os-lima.", "./t3os-lima.")
+                if disposable and failure != "smoke":
+                    # A second security type offers passwordless access.
+                    port = self.vnc_server(b"\x02\x02\x01" if failure == "vnc" else b"\x01\x02")
+                    script = script.replace("15999", str(port))
+                    (root / "python3").symlink_to(sys.executable)
                 (root / "tests/lima-install.sh").write_text(script)
                 (root / "vm/lima.sh").write_text((ROOT / "vm/lima.sh").read_text())
                 (root / "vm/lima.sh").chmod(0o755)
@@ -161,6 +184,21 @@ class LimaInstallTests(unittest.TestCase):
                         if test "$2" = "${LIMA_HOME%/*}/config"; then
                             grep -Fxq 'Host lima-t3os' "$2"
                             grep -Fxq "    Include \"$LIMA_HOME/t3os/ssh.config\"" "$2"
+                            if test "$3" = -M; then
+                                test "$4 $5" = "-S ${LIMA_HOME%/*}/vnc.sock"
+                                case "$*" in
+                                  *"ExitOnForwardFailure=yes -L 127.0.0.1:"*":127.0.0.1:5999 lima-t3os") ;;
+                                  *) exit 7 ;;
+                                esac
+                                python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$5"
+                                echo tunnel >>events
+                                exit 0
+                            fi
+                            if test "$4" = "${LIMA_HOME%/*}/vnc.sock"; then
+                                test "$5 $6" = "-O exit"
+                                echo close >>events
+                                exit 0
+                            fi
                             test "$3 $4" = "-S none"
                             test "$cmd" = 'sh -lc "t3 --version && claude --version && codex --version"'
                             echo login >>events
@@ -182,14 +220,16 @@ class LimaInstallTests(unittest.TestCase):
                 entry = "tests/lima-install.sh" if disposable else "vm/lima.sh"
                 run = subprocess.run(["bash", entry], cwd=root, capture_output=True, text=True,
                                      env={"PATH": f"{root}:/usr/bin:/bin", "HOME": tmp,
-                                          "SSH_AUTH_SOCK": "host", "result": str(status)},
+                                          "SSH_AUTH_SOCK": "host", "result": "42" if failure == "smoke" else "0"},
                                      timeout=10)
-                self.assertEqual(run.returncode, status, run.stderr)
+                self.assertEqual(run.returncode, {None: 0, "smoke": 42, "vnc": 1}[failure], run.stderr)
                 self.assertIn("vm/provision.sh", (root / "files").read_text().splitlines())
                 events = ["create", "list", "start", "provision", "reboot", "list", "start", "desktop", "smoke"]
                 if disposable:
-                    if status == 0:
-                        events.append("login")
+                    if failure != "smoke":
+                        events.extend(["login", "tunnel", "close"])
+                    if failure == "vnc":
+                        self.assertIn("Expected VNC password authentication only", run.stderr)
                     events.append("delete")
                 self.assertEqual((root / "events").read_text().splitlines(), events)
                 self.assertEqual((root / ".lima/t3os").is_dir(), not disposable)
