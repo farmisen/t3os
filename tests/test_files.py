@@ -3,6 +3,7 @@ Run: python3 -m unittest discover tests"""
 
 import json
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -79,11 +80,36 @@ class FileTests(unittest.TestCase):
                 re.search(r"[>|] */etc/issue(?!\.d/)|sed -i.* /etc/issue(?!\.d/)", path.read_text(errors="ignore"))]
         self.assertEqual(ours, [])
 
+    def test_the_screen_services_run_only_in_the_account_of_t3os(self):
+        me = pwd.getpwuid(os.getuid()).pw_name
+        other = next(user.pw_name for user in pwd.getpwall() if user.pw_name != me)
+        for unit in ("display", "wm", "panel", "spaced"):
+            text = (ROOT / f"etc/systemd/user/t3os-{unit}.service").read_text()
+            [script] = re.findall(r"^ExecCondition=/bin/sh -c '(.*)'$", text, re.M)
+            for owner, runs in ((f"T3OS_USER={me}\n", True), (f"T3OS_USER={other}\n", False),
+                                ("T3OS_USER=no-such-user\n", True), (None, True)):  # a renamed account, an old server
+                with self.subTest(unit=unit, owner=owner), tempfile.TemporaryDirectory() as tmp:
+                    if owner:
+                        Path(tmp, "settings").write_text(owner)
+                    command = script.replace("$$", "$").replace("%u", me).replace("/etc/t3os", tmp)
+                    done = subprocess.run(["sh", "-c", command], capture_output=True)
+                    self.assertEqual(done.returncode == 0, runs)
+
     def test_programs_are_executable_in_git(self):
         """late.sh sets the modes at the install, but an update takes them from Git (UPDATING.md)."""
         for folder in ("usr/local/bin", "usr/local/sbin", "etc/networkd-dispatcher/routable.d", "etc/update-motd.d"):
             for path in (ROOT / folder).iterdir():
                 self.assertTrue(path.stat().st_mode & 0o100, path)
+
+    @unittest.skipUnless(shutil.which("systemd-tmpfiles"), "needs systemd")
+    def test_the_folder_of_the_screens_goes_only_at_a_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp, "tmp/t3os-spaces")
+            Path(folder, "by-key").mkdir(parents=True)
+            for boot, stays in (([], True), (["--boot"], False)):
+                subprocess.run(["systemd-tmpfiles", f"--root={tmp}", "--create", "--remove", *boot,
+                                ROOT / "etc/tmpfiles.d/t3os-spaces.conf"], check=True)
+                self.assertEqual(folder.exists(), stays)
 
     @unittest.skipUnless(shutil.which("systemd-tmpfiles"), "needs systemd")
     def test_ssh_from_ghostty_and_kitty_finds_the_terminal(self):
