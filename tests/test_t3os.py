@@ -102,6 +102,7 @@ class CommandTests(unittest.TestCase):
                 t3os, RELEASES=base + "/releases", REPO=base, INTAKE=base + "/v2/events", HISTORY=self.history,
                 RELEASE_TEXT=self.tmp / "none", GUIDE=self.tmp / "guide", DOCTOR=ROOT / "bin/t3os-doctor",
                 WIFI=self.tmp / "wifi.yaml", CACHE=self.tmp / "cache", DRAFTS=self.tmp / "drafts",
+                SETTINGS=self.tmp / "settings",
                 failed_checks=lambda: ["screen.browser"]),
                 mock.patch.dict(os.environ, {"PATH": f"{fake}:{os.environ['PATH']}", "CLAUDECODE": "1"})):
             patch.start()
@@ -399,6 +400,25 @@ class FeedbackTests(CommandTests):
 
 
 class UpdateTests(CommandTests):
+    def test_vm_uses_local_update_advice_even_with_a_new_release(self):
+        t3os.SETTINGS.write_text("T3OS_VM=1\nT3OS_USER=agent\n")
+        self.publish(NEW, **{"docs/guide.txt": (ROOT / "docs/guide.txt").read_text()})
+        before = self.history.read_bytes()
+        for args in (("info",), ("update",), ("guide", "update")):
+            with self.subTest(args=args):
+                code, out = self.run_command(*args)
+                self.assertEqual(code, 0, out)
+                self.assertIn("fresh VM", out)
+                self.assertNotIn("steps from", out)
+        self.assertEqual(self.run_command("update", "--notice"), (0, ""))
+        code, out = self.run_command("update", "start", NEW.commit)
+        self.assertEqual(code, 1, out)
+        self.assertIn("fresh VM", out)
+        self.assertEqual(self.history.read_bytes(), before)
+        self.assertEqual(self.server.asked, [])
+        self.assertFalse((t3os.CACHE / "notice.json").exists())
+        self.assertIn("advice from 0.0.2", self.run_command("guide", "catches")[1])
+
     def test_shows_the_commits_and_the_newest_instructions(self):
         self.publish(NEW)
         _, out = self.run_command("update")

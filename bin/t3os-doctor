@@ -972,6 +972,8 @@ def manifest_version(box: Box) -> Result:
     """What this box runs, against the newest release."""
     if not MANIFEST.is_file():
         return SKIP, "no t3os manifest"
+    if "T3OS_VM=1" in read(MANIFEST.with_name("settings")).splitlines():
+        return SKIP, "local ARM64 VM build, see t3os info"
     _, newest, _ = run(["curl", "-fsSL", "-m", "8", RELEASES + "/latest/download/VERSION"])
     return version_status(read(HISTORY), newest)
 

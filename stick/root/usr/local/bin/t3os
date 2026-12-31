@@ -54,6 +54,7 @@ RELEASE_TEXT = Path("/usr/local/lib/t3os/release")
 GUIDE = Path("/usr/local/share/t3os/guide")  # the guide from the install, for offline use
 DOCTOR = Path("/usr/local/bin/t3os-doctor")
 WIFI = Path("/etc/t3os/wifi.yaml")
+SETTINGS = Path("/etc/t3os/settings")
 CACHE = Path.home() / ".cache/t3os"
 DRAFTS = Path.home() / ".local/state/t3os/feedback"
 
@@ -187,6 +188,18 @@ def newest_copy(newest: Optional[Release]) -> Tuple[Copy, str]:
 # ----------------------------------------------------------------- this PC
 
 
+VM_UPDATE = ("This ARM64 VM uses a local t3os build. The USB release instructions do not apply. "
+             "To test a newer build in a fresh VM, run tests/lima-install.sh from the new checkout on your Mac. "
+             "It deletes the test VM and keeps this guest. See vm/README.md.")
+
+
+def vm_install() -> bool:
+    try:
+        return "T3OS_VM=1" in SETTINGS.read_text(errors="replace").splitlines()
+    except OSError:
+        return False
+
+
 def history() -> Tuple[List[dict], int]:
     """The record, oldest first, and how many lines nobody can read (a power cut can leave one)."""
     lines, broken = [], 0
@@ -274,7 +287,7 @@ def info(_: argparse.Namespace) -> None:
     else:
         now = {}
         print(f"t3os: unknown version. There is no record in {HISTORY}.")
-    print(compare(now, newest_release()))
+    print(VM_UPDATE if vm_install() else compare(now, newest_release()))
     start = open_start(entries)
     if start:
         print(f"UNFINISHED UPDATE to {label(start.get('target') or {})}, started {start.get('time')} by "
@@ -321,6 +334,9 @@ def topics(copy: Copy) -> List[Tuple[str, str, str]]:
 
 
 def guide(args: argparse.Namespace) -> None:
+    if args.topic == "update" and vm_install():
+        print(VM_UPDATE)
+        return
     copy, note = newest_copy(newest_release())
     known = topics(copy)
     if not known:
@@ -583,6 +599,14 @@ def agent() -> str:
 
 
 def update(args: argparse.Namespace) -> None:
+    if vm_install():
+        if args.notice:
+            return
+        if args.action == "show":
+            print(VM_UPDATE)
+            return
+        if args.action == "start":
+            raise Stop(VM_UPDATE)
     entries, _ = history()
     if args.notice:
         return notice(entries)

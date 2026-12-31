@@ -540,6 +540,17 @@ class ParserTests(unittest.TestCase):
             files[box.home / ".codex/AGENTS.md"] = str(doctor.MANIFEST)
             self.assertEqual(doctor.manifest_linked(box)[0], doctor.OK)
 
+    def test_vm_skips_usb_release_comparison(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(doctor, "run", return_value=(0, "", "")) as run:
+            manifest = Path(tmp, "AGENTS.md")
+            manifest.touch()
+            Path(tmp, "settings").write_text("T3OS_VM=1\nT3OS_USER=agent\n")
+            with mock.patch.object(doctor, "MANIFEST", manifest):
+                status, detail = doctor.manifest_version(None)
+            self.assertEqual(status, doctor.SKIP)
+            self.assertIn("VM", detail)
+            run.assert_not_called()
+
     def test_version_points_to_the_newest_release(self):
         def status(*lines, newest="version=0.0.10\nstage=alpha\ncommit=" + "b" * 40):
             return doctor.version_status("\n".join(map(json.dumps, lines)), newest)
