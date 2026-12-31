@@ -44,7 +44,7 @@ class GuestTests(unittest.TestCase):
                          "etc/systemd/system/hw-watchdog-load.service", "etc/systemd/system/cpu-performance.service"):
                 self.assertFalse((dest / name).exists(), name)
             settings = (dest / "etc/t3os/settings").read_text().splitlines()
-            for setting in ("T3OS_VM=1", "T3OS_HERDR=0", "T3OS_T3CODE=1"):
+            for setting in ("T3OS_VM=1", "T3OS_INSTALL_PING=0", "T3OS_HERDR=0", "T3OS_T3CODE=1"):
                 self.assertIn(setting, settings)
             sudo = dest / "etc/sudoers.d/90-t3os"
             self.assertEqual(sudo.stat().st_mode & 0o777, 0o440)

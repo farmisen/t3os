@@ -100,29 +100,29 @@ is never copied. The plan lists what leaves this computer before you say "go", a
 
 ## What t3os sends
 
-- **One ping after the install.** When first boot is done, the PC tells
-  `ingest.t3.codes`, the server that T3 Code uses, that an install finished. We want to
-  know roughly how many there are. This is the whole message:
+- **Install reporting is off by default.** In a USB build from this fork,
+  `T3OS_INSTALL_PING=0` keeps it off. Set `T3OS_INSTALL_PING=1` in the environment
+  or `build.env` to opt in. `DO_NOT_TRACK=1` overrides the opt-in. ARM64 guests
+  provisioned with `vm/provision.sh` always skip it. If enabled, first boot makes
+  one attempt to send the following message to T3 at `ingest.t3.codes`.
 
   ```json
   {"schemaVersion":2,"tier":"minimal","installId":null,"events":[{"event":"t3os.install_completed",
   "uuid":"<the time and a random number>","timestamp":"<the time>","properties":{}}]}
   ```
 
-  It has nothing about you or the PC. The server sees the IP address of your network, as
-  with any request, and does not store it. The PC tries once, and never sends it again.
-  To turn it off, set `T3OS_INSTALL_PING=0` or `DO_NOT_TRACK=1` when you make the stick:
-  as an environment variable, or as a line in `build.env`.
-- **Reports, only with your yes.** When an agent has a problem with t3os, it can write a
-  report with `t3os feedback`. The agent must show you the whole text and wait for your yes. The
-  rule is an instruction to the agent, not a lock: agents have `sudo` here. A report
-  has the agent's description, which can include log lines, the kind of problem, and the
-  part of t3os that it is about. It has the t3os version now and at the install, each with
-  its commit and whether it had local changes, and the number of updates. It also has the
-  model of the PC, the kernel, the names of failed checks, and a time and a random ID for
-  the report. It has no name, address or ID of you or the PC, and the command masks what
-  looks like one. It goes to `ingest.t3.codes` too. Copies stay in
-  `~/.local/state/t3os/feedback`.
+  The server sees the IP address of your network.
+- **Feedback drafts stay on the PC** in `~/.local/state/t3os/feedback`.
+  `t3os feedback` masks common private details. Review the full preview, including
+  logs, hardware, version and failed checks. Everyone can read
+  [the fork's issues](https://github.com/farmisen/t3os/issues). Remove secrets
+  and keep [security reports](../SECURITY.md) out of public issues.
+  - To decline, run `t3os feedback drop <id>`. Use `t3os feedback list` to review drafts.
+  - Only after you approve the preview, `t3os feedback send <id> --shown` prints
+    a link. Treat it as part of the report. Opening it shares the prefilled
+    fields with GitHub. Review the form and submit it yourself to publish under
+    your GitHub name. The command never submits feedback to T3 or GitHub.
+    You can drop the local copy afterward.
 - **Release checks.** The fork ships its guide with the installation. Agent sessions,
   `t3os info`, `guide`, `update` and the doctor skip GitHub release checks.
 - **The doctor's requests.** When someone runs `t3os doctor` or `bin/t3os-doctor` from

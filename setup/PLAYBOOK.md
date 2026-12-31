@@ -263,11 +263,9 @@ For one box, set `T3OS_HOSTNAME`. For several, set
 `T3OS_HOSTNAME_PREFIX` instead (with neither, boxes are
 `t3os-<MAC>`).
 
-After the install, the PC sends one anonymous "install completed" ping
-(`docs/security.md`, "What t3os sends"). It needs no line in the plan and no question. If
-the user asks what t3os sends, tell them. If they do not want it, add
-`T3OS_INSTALL_PING=0`. The builder also obeys `DO_NOT_TRACK=1` from this machine's
-environment, so do not unset it.
+Leave install reporting off (`T3OS_INSTALL_PING=0`, the fork default). Only set
+`T3OS_INSTALL_PING=1` if the user explicitly wants to send one install ping to T3.
+Keep `DO_NOT_TRACK=1` in effect if present. See [What t3os sends](../docs/security.md#what-t3os-sends).
 
 ## 6. Collect the secrets
 
@@ -326,7 +324,9 @@ It takes a few minutes and ends with `built ... (build <id>)`. Before writing
 the drive, check in its output that `SSH public keys` comes from
 `~/.config/t3os/authorized_keys` and that `SSH keys that can log in` matches
 the plan (an `SSH_KEYS_FILE` or `GITHUB_USER` in the shell wins over
-`build.env`). Then write the drive.
+`build.env`). Also check the install ping message. If reporting is enabled
+without the user's opt-in, rebuild with `T3OS_INSTALL_PING=0` in the environment.
+Then write the drive.
 
 - **macOS.** Open Terminal with the command. The user checks the drive it
   shows, types `erase`, then their Mac password:
@@ -610,11 +610,11 @@ End with a short summary:
   new box or a deliberate reinstall after a verified backup.
 - [Daily use](../docs/daily-use.md): how to watch agents, update, and remove t3os.
 
-If something failed and you could not fix it, offer to write a bug report for
-https://github.com/pingdotgg/t3os/issues: what happened, the box hardware,
-`~/t3os/VERSION`, the box's `/var/lib/t3os/history.jsonl`, and the relevant log
-lines. Remove secrets, names, addresses and home folder paths. Issues are public.
-Show the user the full text, and let them post it.
+If you cannot fix a bug, offer to draft a report for https://github.com/farmisen/t3os/issues.
+Everyone can read these issues. Keep [security reports](../SECURITY.md) out.
+Include the hardware, version, what failed and only the relevant log lines.
+Remove secrets, names, addresses and home folder paths. Show the user the full
+text and destination, ask before preparing a prefilled link and let them post it.
 
 ## Windows
 

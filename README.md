@@ -49,6 +49,10 @@ Everything below this was written by my LLMs, not me.
 With Lima installed, run `vm/lima.sh` from this checkout to create a dedicated
 Ubuntu guest. The steps below are for installing on a physical PC.
 
+**For this fork's reporting defaults**, build the USB stick from this checkout.
+The download in the prompt below installs upstream t3os, which enables the
+install ping by default.
+
 **This erases the spare PC.** Open a coding agent on your own computer: T3 Code, Claude Code or
 Codex. Paste this:
 
@@ -82,8 +86,8 @@ has the longer story.
 - **It lets you in over SSH, with your key only.** A firewall refuses other new
   connections from the internet. Your own network can open what an agent starts. The
   disk is not encrypted. Read [Security](docs/security.md).
-- **It counts itself once.** After the install, the PC sends us one anonymous "install
-  completed" ping. [See all of it, or turn it off](docs/security.md#what-t3os-sends).
+- **Install reporting is off by default in this fork.** USB builds can
+  [opt in to one install ping to T3](docs/security.md#what-t3os-sends). ARM64 VMs skip it.
 
 It installs normal Ubuntu 26.04 Server with Claude Code, Codex, [T3 Code](https://t3.codes)
 and the settings that agents need. It is not a new Linux distribution.
@@ -140,14 +144,14 @@ before you choose a PC.
 
 ## Help
 
-Open an [issue](https://github.com/pingdotgg/t3os/issues). Say which PC you have and
-what its screen shows. In `~/t3os` on your own computer, run
-`bin/t3os-doctor --share t3os` and add what it prints. It hides names and addresses.
-Report security problems [in private](SECURITY.md).
+Report bugs in [the fork's issues](https://github.com/farmisen/t3os/issues).
+**Everyone can read them.** Keep secrets out and follow [SECURITY.md](SECURITY.md)
+for security problems.
 
-An agent on the PC can also write the report: ask it to "report this to t3os". It
-shows you the text, and sends it to us [in private](docs/security.md#what-t3os-sends)
-when you say yes. We cannot answer those.
+Describe the PC and what went wrong. You can ask an agent to prepare a local
+draft with [`t3os feedback`](docs/security.md#what-t3os-sends). Review the full
+text before approving a prefilled link. You decide whether to submit it on GitHub.
+If you include output from `bin/t3os-doctor --share t3os`, check the masking first.
 
 ## Known catches
 

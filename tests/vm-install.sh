@@ -44,8 +44,10 @@ ssh-keygen -q -t ed25519 -N "" -f "$work/id"
 env -i HOME="$work" PATH="$PATH" T3OS_HOME="$work/keys" SSH_KEYS_FILE="$work/id.pub" \
   T3OS_USER=tester T3OS_HOSTNAME=t3os-vm T3CODE_CHANNEL="${T3CODE_CHANNEL:-stable}" \
   T3OS_T3CODE="$t3code" T3OS_HERDR="$herdr" \
-  T3OS_INSTALL_PING=0 T3OS_TIMEZONE=America/Los_Angeles OUT_ISO="$work/t3os.iso" \
+  T3OS_TIMEZONE=America/Los_Angeles OUT_ISO="$work/t3os.iso" \
   T3OS_LAYER="${T3OS_LAYER:-}" EXTRA_CMDLINE="console=tty0 console=ttyS0" "$root/stick/build.sh"
+
+grep -qx T3OS_INSTALL_PING=0 "$root/stick/.cache/stage/t3os/settings" || fail "install reporting enabled on the stick"
 
 echo "t3os-vm $(cut -d' ' -f1,2 "$work/keys/ssh_host_ed25519_key.pub")" >"$work/known_hosts"
 cat >"$work/ssh_config" <<EOF
@@ -178,6 +180,7 @@ box 'chronyc waitsync 30 >/dev/null; chronyc -N sources
   fail "chrony got no time from Cloudflare"
 
 echo "== services"
+box 'grep -qx T3OS_INSTALL_PING=0 /etc/t3os/settings && test ! -e /var/lib/t3os/counted' || fail "install reporting enabled"
 box 'systemctl is-active apt-daily-upgrade.timer' || fail "Ubuntu updates are off"
 box 'systemctl --user is-active t3os-update-agents.timer' || fail "agent updates are off"
 box 'claude --version && codex --version && tmux -V' || fail "missing common tools"
