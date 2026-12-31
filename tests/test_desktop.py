@@ -245,7 +245,10 @@ systemctl() {
         script = (ROOT / "usr/local/lib/t3os/console").read_text()
         with tempfile.TemporaryDirectory() as tmp:
             script = script.replace("/etc/issue.d", f"{tmp}/issue.d") \
+                .replace("/etc/t3os/settings", f"{tmp}/settings") \
                 .replace("/usr/local/lib/t3os/release", "echo 'Alpha Release 0.0.1 (abcdef0)'")
+            settings = Path(tmp, "settings")
+            settings.touch()
             subprocess.run(["bash", "-c", script, "console", "ready: ssh a@b", "installing x"], check=True)
             issue = Path(tmp, "issue.d/t3os.issue").read_text()
             bars = {}
@@ -255,6 +258,10 @@ systemctl() {
                 shown = Path(tmp, "issue.d/t3os.issue").read_text()
                 bars[status] = re.search(r"\x1b\[\d+;(\d+)m  (\S.*?) +\x1b", shown).groups()
                 self.assertIn("  t3os: " + status.replace("\\", "\\\\") + "\n", shown)  # agetty reads \n
+            for flags, count in (("T3OS_HERDR=1", 11), ("T3OS_VM=1", 8), ("T3OS_VM=1\nT3OS_HERDR=1", 9)):
+                settings.write_text(flags + "\n")
+                subprocess.run(["bash", "-c", script, "console", "installing x"], check=True)
+                self.assertIn(f"STEP 1 OF {count}", Path(tmp, "issue.d/t3os.issue").read_text())
         self.assertEqual(re.findall(r"^t3os .*$", issue, re.M), ["t3os Alpha Release 0.0.1 (abcdef0)"])
         self.assertEqual(re.findall(r"^  t3os: .*$", issue, re.M), ["  t3os: ready: ssh a@b"])
         self.assertIn("Ubuntu 26.04 \\n (\\l)\n", issue)
@@ -264,7 +271,7 @@ systemctl() {
             ("45", "SETTING UP: STEP 3 OF 10"), ("43", "NO INTERNET YET"), ("43", "A STEP FAILED. IT TRIES AGAIN BY ITSELF"),
             ("43", "NO NETWORK CARD FOUND"), ("43", "READY, BUT SOMETHING IS MISSING")])
         firstboot = (ROOT / "usr/local/sbin/t3os-firstboot").read_text()
-        self.assertEqual(len(re.findall(r"^ *(?:try_)?step \w+ \"", firstboot, re.M)), 10)  # `steps` in the script
+        self.assertEqual(len(re.findall(r"^ *(?:try_)?step \w+ \"", firstboot, re.M)), 11)  # all steps enabled
         # The console font of the box has these two and no half blocks.
         self.assertEqual({c for c in issue if ord(c) > 126}, {"█", "■"})
 

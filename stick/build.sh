@@ -19,6 +19,8 @@
 #                                 none, the console login is locked; SSH and
 #                                 passwordless sudo still work.
 #   T3CODE_CHANNEL                stable (default), nightly, or preview
+#   T3OS_HERDR                    install herdr (0 by default)
+#   T3OS_T3CODE                   record the T3 Code preference (1 by default)
 #   T3OS_INSTALL_PING             0: the box does not count itself after the install
 #                                 (docs/security.md). DO_NOT_TRACK=1 does the same.
 #   WIFI_SSID, WIFI_PASS_FILE     Wi-Fi. WIFI_PASS also works, but keep
@@ -160,6 +162,7 @@ import os, shlex, sys
 allowed = {
     "GITHUB_USER", "SSH_KEYS_FILE", "T3OS_USER", "T3OS_NAME", "T3OS_HOSTNAME",
     "T3OS_HOSTNAME_PREFIX", "T3OS_TIMEZONE", "T3OS_PASSWORD_HASH", "T3CODE_CHANNEL",
+    "T3OS_HERDR", "T3OS_T3CODE",
     "WIFI_SSID", "WIFI_PASS_FILE", "WIFI_PASS", "TS_AUTHKEY_FILE", "TS_AUTHKEY",
     "TS_TAGS", "T3OS_HOME", "EXTRA_CMDLINE", "T3OS_INSTALL_PING", "DO_NOT_TRACK", "T3OS_LAYER",
 }
@@ -192,6 +195,8 @@ PY
     [[ -z $setting ]] || declare "$setting"
   done <<<"$config"
 fi
+[[ ${T3OS_HERDR-0} == [01] ]] || fail "T3OS_HERDR must be 0 or 1"
+[[ ${T3OS_T3CODE-1} == [01] ]] || fail "T3OS_T3CODE must be 0 or 1"
 # After the settings, because T3OS_LAYER can be one of them.
 if [[ ${1:-} == fetch ]]; then
   fetch_iso
@@ -314,6 +319,8 @@ cp "$keys/ssh_host_ed25519_key" "$keys/ssh_host_ed25519_key.pub" "$stage/t3os/"
   echo "T3OS_HOSTNAME=${T3OS_HOSTNAME:-}"
   echo "T3OS_HOSTNAME_PREFIX=$prefix"
   echo "T3CODE_CHANNEL=$channel"
+  echo "T3OS_HERDR=${T3OS_HERDR-0}"
+  echo "T3OS_T3CODE=${T3OS_T3CODE-1}"
   echo "T3OS_INSTALL_PING=$ping"
   echo "T3OS_LOCK_PASSWORD=$([[ -n ${T3OS_PASSWORD_HASH:-} ]] && echo 0 || echo 1)"
 } >"$stage/t3os/settings"

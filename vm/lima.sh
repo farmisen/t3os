@@ -5,6 +5,8 @@ umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
 [[ $(uname -sm) == "Darwin arm64" ]] || { echo "Requires an Apple silicon Mac" >&2; exit 1; }
 command -v limactl >/dev/null || { echo "Install Lima first" >&2; exit 1; }
+[[ ${T3OS_HERDR-0} == [01] ]] || { echo "T3OS_HERDR must be 0 or 1" >&2; exit 1; }
+[[ ${T3OS_T3CODE-1} == [01] ]] || { echo "T3OS_T3CODE must be 0 or 1" >&2; exit 1; }
 
 # create refuses an existing guest. A setup failure leaves the new guest
 # available for inspection. Only the disposable test owns the VM it deletes.
@@ -33,7 +35,7 @@ box 'test "$(uname -m)" = aarch64 && sudo -n true && mkdir t3os'
 COPYFILE_DISABLE=1 tar -C "$root" -cf - vm/provision.sh VERSION bin/t3os-doctor stick/root stick/install-linux-user.sh \
   README.md UPDATING.md docs/guide.txt docs/security.md |
   box 'tar -xf - -C t3os'
-box 'sudo -n bash t3os/vm/provision.sh'
+box "sudo -n T3OS_HERDR=${T3OS_HERDR-0} T3OS_T3CODE=${T3OS_T3CODE-1} bash t3os/vm/provision.sh"
 box 'sudo -n reboot' || [[ $? == 255 ]] # SSH may disconnect before the reply.
 
 # First boot writes done before rebooting. Wait until the *next* boot skips

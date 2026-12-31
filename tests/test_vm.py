@@ -30,18 +30,21 @@ class GuestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp)
             script = 'set -euo pipefail\numask 077\nroot=$1 user=agent\n' + function(PROVISION, "stage_guest")
-            subprocess.run(["bash", "-c", script + 'stage_guest "$2"', "stage", ROOT, dest], check=True)
+            subprocess.run(["bash", "-c", script + 'stage_guest "$2"', "stage", ROOT, dest], check=True, env={})
             for name in ("usr/local/bin/t3os-doctor", "usr/local/sbin/t3os-firstboot",
                          "usr/local/sbin/t3os-desktop-setup", "usr/local/bin/t3os-space"):
                 self.assertEqual((dest / name).stat().st_mode & 0o777, 0o755)
             for name in ("usr/local/share/t3os/install-linux-user.sh", "etc/t3os/firewall.nft",
+                         "usr/local/lib/t3os/install-herdr.sh", "etc/systemd/user/t3os-herdr.service",
                          "etc/systemd/user/t3os-display.service", "etc/systemd/system/t3os-firstboot.service"):
                 self.assertTrue((dest / name).is_file(), name)
             for name in ("usr/local/lib/t3os/storage.sh", "etc/netplan", "etc/cloud", "etc/fstab",
                          "etc/apt/sources.list.d", "etc/apt/preferences.d", "etc/apt/apt.conf.d/52t3os-kernel",
                          "etc/systemd/system/hw-watchdog-load.service", "etc/systemd/system/cpu-performance.service"):
                 self.assertFalse((dest / name).exists(), name)
-            self.assertIn("T3OS_VM=1", (dest / "etc/t3os/settings").read_text().splitlines())
+            settings = (dest / "etc/t3os/settings").read_text().splitlines()
+            for setting in ("T3OS_VM=1", "T3OS_HERDR=0", "T3OS_T3CODE=1"):
+                self.assertIn(setting, settings)
             sudo = dest / "etc/sudoers.d/90-t3os"
             self.assertEqual(sudo.stat().st_mode & 0o777, 0o440)
             self.assertEqual(sudo.read_text(), "agent ALL=(ALL) NOPASSWD:ALL\n")
@@ -52,6 +55,15 @@ class GuestTests(unittest.TestCase):
             for name in GUIDE_FILES:
                 self.assertEqual((guide / name).read_bytes(), (ROOT / name).read_bytes(), name)
                 self.assertEqual((guide / name).stat().st_mode & 0o777, 0o644)
+
+    def test_manual_provisioning_records_the_selected_tools(self):
+        script = 'set -eu\nroot=$1 user=agent\n' + function(PROVISION, "stage_guest") + 'stage_guest "$2"'
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["bash", "-c", script, "stage", ROOT, tmp], check=True,
+                           env={"T3OS_HERDR": "1", "T3OS_T3CODE": "0"})
+            settings = Path(tmp, "etc/t3os/settings").read_text().splitlines()
+            self.assertIn("T3OS_HERDR=1", settings)
+            self.assertIn("T3OS_T3CODE=0", settings)
 
     def test_guest_keeps_storage_hostname_and_kernel(self):
         steps = FIRSTBOOT.split("\nrepair_packages\n", 1)[1].split("\ncurrent=online", 1)[0]
@@ -111,7 +123,12 @@ class SmokeTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "desktop.log"):
                 smoke.check_first_boot(root)
             (state / "desktop.done").touch()
-            smoke.check_first_boot(root)
+            self.assertFalse(smoke.check_first_boot(root))
+            settings.write_text("T3OS_VM=1\nT3OS_HERDR=1\n")
+            with self.assertRaisesRegex(SystemExit, "herdr.log"):
+                smoke.check_first_boot(root)
+            (state / "herdr.done").touch()
+            self.assertTrue(smoke.check_first_boot(root))
             (state / "tools.log").write_text("t3os: user tools failed\n")
             with self.assertRaisesRegex(SystemExit, "tools.log"):
                 smoke.check_first_boot(root)
@@ -123,6 +140,12 @@ class SmokeTests(unittest.TestCase):
         checks = {name: {"status": "ok"} for name in smoke.REQUIRED}
         checks["sandbox.snapshots"] = {"status": "FAIL"}
         smoke.check_doctor({"checks": checks})
+        for status in ("-", "FAIL"):
+            checks["jobs.herdr"] = {"status": status}
+            with self.assertRaisesRegex(SystemExit, "jobs.herdr"):
+                smoke.check_doctor({"checks": checks}, herdr=True)
+        checks["jobs.herdr"] = {"status": "ok"}
+        smoke.check_doctor({"checks": checks}, herdr=True)
         checks["screen.vnc"] = {"status": "WARN", "detail": "VNC password file missing or empty"}
         checks["sandbox.firewall"] = {"status": "WARN", "detail": "off"}
         del checks["screen.browser"]
@@ -226,7 +249,7 @@ class LimaInstallTests(unittest.TestCase):
                         test "$2" = "$LIMA_HOME/t3os/ssh.config" || exit 5
                         case "$cmd" in
                           "tar -xf"*) tar -tf - >files ;;
-                          "sudo -n bash"*) echo provision >>events ;;
+                          "sudo -n T3OS_HERDR="*) echo "$cmd" >provision; echo provision >>events ;;
                           "sudo -n reboot") echo reboot >>events; exit 255 ;;
                           *ConditionResult*) if ! test -e waited; then touch waited; exit 1; fi ;;
                           desktop) echo desktop >>events ;;
@@ -238,12 +261,15 @@ class LimaInstallTests(unittest.TestCase):
                     (root / name).write_text("#!/bin/sh\nset -eu\n" + body + "\n")
                     (root / name).chmod(0o755)
                 entry = "tests/lima-install.sh" if disposable else "vm/lima.sh"
+                settings = {} if disposable else {"T3OS_HERDR": "1", "T3OS_T3CODE": "0"}
                 run = subprocess.run(["bash", entry], cwd=root, capture_output=True, text=True,
                                      env={"PATH": f"{root}:/usr/bin:/bin", "HOME": tmp,
-                                          "SSH_AUTH_SOCK": "host", "failure": failure or ""},
+                                          "SSH_AUTH_SOCK": "host", "failure": failure or "", **settings},
                                      timeout=10)
                 expected = {None: 0, "smoke": 42, "restart": 1, "second smoke": 43, "vnc": 1}
                 self.assertEqual(run.returncode, expected[failure], run.stderr)
+                flags = "T3OS_HERDR=0 T3OS_T3CODE=1" if disposable else "T3OS_HERDR=1 T3OS_T3CODE=0"
+                self.assertEqual((root / "provision").read_text().strip(), f"sudo -n {flags} bash t3os/vm/provision.sh")
                 files = (root / "files").read_text().splitlines()
                 self.assertIn("vm/provision.sh", files)
                 self.assertFalse(GUIDE_FILES.difference(files))
@@ -301,6 +327,15 @@ case "$1" in
 esac
 """)
             (root / "limactl").chmod(0o755)
+            for key in ("T3OS_HERDR", "T3OS_T3CODE"):
+                for value in ("", "2", "1; echo unsafe", "0\nT3OS_USER=other"):
+                    for script in ("lima.sh", "provision.sh"):
+                        run = subprocess.run(["bash", ROOT / "vm" / script, "invalid"], cwd=root,
+                                             capture_output=True, text=True,
+                                             env={"PATH": f"{root}:/usr/bin:/bin", key: value})
+                        self.assertEqual(run.returncode, 1)
+                        self.assertIn(f"{key} must be 0 or 1", run.stderr)
+                        self.assertFalse((root / "events").exists())
             for existing, sharing in ((1, "0 false false"), (0, "1 false false"), (0, "0 true false"), (0, "0 false true")):
                 with self.subTest(existing=existing, sharing=sharing):
                     (root / "events").write_text("")

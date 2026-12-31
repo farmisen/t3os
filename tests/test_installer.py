@@ -1,5 +1,6 @@
 """Exercise installer disk checks and allocation with simulated devices."""
 
+import hashlib
 import json
 import os
 import re
@@ -356,6 +357,51 @@ echo "$swap"
 
 
 class FirstBootTests(unittest.TestCase):
+    def test_herdr_verifies_the_binary_before_replacing_it_and_retries_hooks(self):
+        installer = (STICK / "root/usr/local/lib/t3os/install-herdr.sh").read_text()
+        binary = b"""#!/bin/sh
+test -d .claude && test -d .codex || exit 1
+echo "$*" >>calls
+test "$*" != "integration install codex" || test -e ready
+"""
+        # Exercise the real checksum check with a harmless fixture instead of a release.
+        script = r"""
+uname() { echo "$arch"; }
+curl() { echo "$7" >>downloads; cp fixture "$6"; }
+mv() { test "$1" = -fT && command mv -f "$2" "$3"; }
+systemctl() { echo "$*" >>calls; }
+""" + re.sub(r"sha=[a-f0-9]{64}", "sha=" + hashlib.sha256(binary).hexdigest(), installer)
+        for arch in ("aarch64", "x86_64"):
+            with self.subTest(arch=arch), tempfile.TemporaryDirectory() as tmp:
+                home = Path(tmp)
+                target = home / ".local/bin/herdr"
+                target.parent.mkdir(parents=True)
+                target.write_text("old")
+                fixture = home / "fixture"
+                fixture.write_bytes(binary[:20])
+
+                def install():
+                    return subprocess.run(["bash", "-c", script], cwd=tmp, capture_output=True, text=True,
+                                          env={"HOME": tmp, "arch": arch, "PATH": os.environ["PATH"]})
+
+                self.assertNotEqual(install().returncode, 0)
+                self.assertEqual(target.read_text(), "old")
+                self.assertFalse((home / "calls").exists())
+                self.assertEqual(list(target.parent.iterdir()), [target])
+                fixture.write_bytes(binary)
+                self.assertNotEqual(install().returncode, 0)
+                self.assertEqual(target.read_bytes(), binary)
+                (home / "ready").touch()
+                result = install()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                urls = (home / "downloads").read_text().splitlines()
+                self.assertEqual(len(urls), 2)
+                self.assertTrue(all(url.endswith("/herdr-linux-" + arch) for url in urls))
+                self.assertEqual((home / "calls").read_text().splitlines(),
+                                 ["integration install claude", "integration install codex"] * 2 +
+                                 ["--user daemon-reload", "--user enable --now t3os-herdr.service",
+                                  "--user is-active --quiet t3os-herdr.service"])
+
     def test_every_pc_gets_a_name(self):
         text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
         name = "name() {" + text.split("\nname() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
@@ -427,7 +473,8 @@ echo "failed: ${failed[*]-}"
 """
         with tempfile.TemporaryDirectory() as tmp:
             def boot():
-                result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True, timeout=30)
+                result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True, timeout=30,
+                                        env={"PATH": os.environ["PATH"]})
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 lines = result.stdout.splitlines()
                 return [line for line in lines if line.startswith("t3os: ")], lines[-2:]
@@ -505,6 +552,7 @@ wait $two
 
     def test_a_name_with_the_word_incomplete_does_not_make_the_ready_screen_yellow(self):
         console = (STICK / "root/usr/local/lib/t3os/console").read_text() \
+            .replace("/etc/t3os/settings", "/dev/null") \
             .replace("/etc/issue.d", "issue.d").replace("/usr/local/lib/t3os/release", "echo test")
         rest = "ssh sam@incomplete-box (no Tailscale key on the stick: local network only)"
         for status, title in (

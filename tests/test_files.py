@@ -44,7 +44,8 @@ class FileTests(unittest.TestCase):
                 for unit in (ROOT / "etc/systemd" / scope).glob("*.*"):
                     if unit.is_file():
                         Path(tmp, unit.name).write_text(re.sub(
-                            r"^(Exec\w+=-?)/usr/(local/s?bin|local/lib/t3os|s?bin)/\S+", r"\1/bin/true", unit.read_text(), flags=re.M))
+                            r"^(Exec\w+=-?)(/usr/(local/s?bin|local/lib/t3os|s?bin)|%h/\.local/bin)/\S+",
+                            r"\1/bin/true", unit.read_text(), flags=re.M))
                 units = sorted(map(str, Path(tmp).iterdir()))
                 result = subprocess.run(["systemd-analyze", f"--{scope}", "verify", "--man=no", *units],
                                         capture_output=True, text=True)
@@ -80,10 +81,10 @@ class FileTests(unittest.TestCase):
                 re.search(r"[>|] */etc/issue(?!\.d/)|sed -i.* /etc/issue(?!\.d/)", path.read_text(errors="ignore"))]
         self.assertEqual(ours, [])
 
-    def test_the_screen_services_run_only_in_the_account_of_t3os(self):
+    def test_the_user_services_run_only_in_the_account_of_t3os(self):
         me = pwd.getpwuid(os.getuid()).pw_name
         other = next(user.pw_name for user in pwd.getpwall() if user.pw_name != me)
-        for unit in ("display", "wm", "panel", "spaced"):
+        for unit in ("display", "wm", "panel", "spaced", "herdr"):
             text = (ROOT / f"etc/systemd/user/t3os-{unit}.service").read_text()
             [script] = re.findall(r"^ExecCondition=/bin/sh -c '(.*)'$", text, re.M)
             for owner, runs in ((f"T3OS_USER={me}\n", True), (f"T3OS_USER={other}\n", False),

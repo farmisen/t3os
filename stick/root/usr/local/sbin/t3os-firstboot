@@ -7,7 +7,7 @@
 set -Eeuo pipefail
 export DEBIAN_FRONTEND=noninteractive
 state=/var/lib/t3os
-# T3OS_USER, T3OS_HOSTNAME, T3OS_HOSTNAME_PREFIX, T3CODE_CHANNEL, T3OS_INSTALL_PING (from build.sh).
+# Settings from the stick builder or VM provisioner.
 . /etc/t3os/settings
 user=$T3OS_USER
 current=start
@@ -156,6 +156,12 @@ claude() { as_user 'curl -fsSL https://downloads.claude.ai/claude-code-releases/
 
 codex() { as_user 'curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh'; }
 
+herdr() {
+  # Leave the step unstamped until both agents are ready for their hooks.
+  [[ -e $state/claude.done && -e $state/codex.done ]] || { echo "waiting for Claude Code and Codex"; return 1; }
+  as_user 'bash /usr/local/lib/t3os/install-herdr.sh'
+}
+
 # The T3 Code server, as a user service.
 t3code() {
   as_user 'systemctl --user daemon-reload && systemctl --user enable --now t3os-update-agents.timer'
@@ -271,6 +277,9 @@ tools=$!
 try_step desktop "installing the agent screen"
 try_step claude "installing Claude Code"
 try_step codex "installing Codex"
+if [[ ${T3OS_HERDR:-0} == 1 ]]; then
+  try_step herdr "installing herdr"
+fi
 try_step t3code "installing T3 Code"
 ! kill -0 "$tools" 2>/dev/null || status "installing dev tools (slow)"
 if wait "$tools"; then finished+=("installing dev tools"); else failed+=(tools); fi
