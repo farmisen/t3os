@@ -111,11 +111,13 @@ class SmokeTests(unittest.TestCase):
         checks = {name: {"status": "ok"} for name in smoke.REQUIRED}
         checks["sandbox.snapshots"] = {"status": "FAIL"}
         smoke.check_doctor({"checks": checks})
+        checks["screen.vnc"] = {"status": "WARN", "detail": "VNC password file missing or empty"}
         checks["sandbox.firewall"] = {"status": "WARN", "detail": "off"}
         del checks["screen.browser"]
         with self.assertRaises(SystemExit) as failure:
             smoke.check_doctor({"checks": checks})
         self.assertIn("sandbox.firewall: WARN off", str(failure.exception))
+        self.assertIn("screen.vnc: WARN VNC password file missing", str(failure.exception))
         self.assertIn("screen.browser: missing", str(failure.exception))
         with self.assertRaisesRegex(SystemExit, "probe failed"):
             smoke.check_doctor({"error": "probe failed", "checks": {}})
