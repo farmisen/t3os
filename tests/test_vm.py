@@ -149,7 +149,8 @@ class LimaInstallTests(unittest.TestCase):
         return server.getsockname()[1]
 
     def test_setup_keeps_the_guest_and_the_disposable_test_deletes_it(self):
-        for disposable, failure in ((False, None), (False, "smoke"), (True, None), (True, "smoke"), (True, "vnc")):
+        for disposable, failure in ((False, None), (False, "smoke"), (True, None), (True, "smoke"),
+                                    (True, "restart"), (True, "second smoke"), (True, "vnc")):
             with self.subTest(disposable=disposable, failure=failure), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 for folder in ("tests", "vm", "stick/root", "bin"):
@@ -158,7 +159,7 @@ class LimaInstallTests(unittest.TestCase):
                              "stick/install-linux-user.sh", "tests/arm64_vm_smoke.py"):
                     (root / name).write_text(name)
                 script = (ROOT / "tests/lima-install.sh").read_text().replace("/tmp/t3os-lima.", "./t3os-lima.")
-                if disposable and failure != "smoke":
+                if disposable and failure in (None, "vnc"):
                     # A second security type offers passwordless access.
                     port = self.vnc_server(b"\x02\x02\x01" if failure == "vnc" else b"\x01\x02")
                     script = script.replace("15999", str(port))
@@ -174,6 +175,9 @@ class LimaInstallTests(unittest.TestCase):
                         case "$1" in
                           create) mkdir -p "$LIMA_HOME/t3os" ;;
                           list) case "$3" in *Mounts*) echo "0 false false" ;; *) echo Stopped ;; esac ;;
+                          stop) test "$*" = "stop t3os"; touch stopped ;;
+                          start) test "$*" = "start --tty=false t3os"
+                                 if test -f stopped && test "$failure" != restart; then touch restarted; fi ;;
                           delete) test "$*" = "delete --force t3os" ;;
                         esac""",
                     "stick/desktop.sh": 'ssh "$1" desktop',
@@ -200,8 +204,15 @@ class LimaInstallTests(unittest.TestCase):
                                 exit 0
                             fi
                             test "$3 $4" = "-S none"
-                            test "$cmd" = 'sh -lc "t3 --version && claude --version && codex --version"'
-                            echo login >>events
+                            case "$cmd" in
+                              'sh -lc "t3 --version && claude --version && codex --version"') echo login >>events ;;
+                              "cat /proc/sys/kernel/random/boot_id")
+                                if test -f restarted; then echo second; else echo first; fi ;;
+                              *"systemctl --user is-system-running --wait"*) echo ready >>events ;;
+                              "python3 -I -") cmp - tests/arm64_vm_smoke.py; echo smoke >>events
+                                              if test "$failure" = "second smoke"; then exit 43; fi ;;
+                              *) exit 8 ;;
+                            esac
                             exit 0
                         fi
                         test "$2" = "$LIMA_HOME/t3os/ssh.config" || exit 5
@@ -211,7 +222,8 @@ class LimaInstallTests(unittest.TestCase):
                           "sudo -n reboot") echo reboot >>events; exit 255 ;;
                           *ConditionResult*) if ! test -e waited; then touch waited; exit 1; fi ;;
                           desktop) echo desktop >>events ;;
-                          "python3 -I -") cmp - tests/arm64_vm_smoke.py; echo smoke >>events; exit "$result" ;;
+                          "python3 -I -") cmp - tests/arm64_vm_smoke.py; echo smoke >>events
+                                          if test "$failure" = smoke; then exit 42; fi ;;
                         esac""",
                 }
                 for name, body in stubs.items():
@@ -220,14 +232,21 @@ class LimaInstallTests(unittest.TestCase):
                 entry = "tests/lima-install.sh" if disposable else "vm/lima.sh"
                 run = subprocess.run(["bash", entry], cwd=root, capture_output=True, text=True,
                                      env={"PATH": f"{root}:/usr/bin:/bin", "HOME": tmp,
-                                          "SSH_AUTH_SOCK": "host", "result": "42" if failure == "smoke" else "0"},
+                                          "SSH_AUTH_SOCK": "host", "failure": failure or ""},
                                      timeout=10)
-                self.assertEqual(run.returncode, {None: 0, "smoke": 42, "vnc": 1}[failure], run.stderr)
+                expected = {None: 0, "smoke": 42, "restart": 1, "second smoke": 43, "vnc": 1}
+                self.assertEqual(run.returncode, expected[failure], run.stderr)
                 self.assertIn("vm/provision.sh", (root / "files").read_text().splitlines())
                 events = ["create", "list", "start", "provision", "reboot", "list", "start", "desktop", "smoke"]
                 if disposable:
                     if failure != "smoke":
-                        events.extend(["login", "tunnel", "close"])
+                        events.extend(["login", "stop", "start"])
+                    if failure == "restart":
+                        self.assertIn("Expected a new Linux boot", run.stderr)
+                    if failure not in ("smoke", "restart"):
+                        events.extend(["ready", "login", "smoke"])
+                    if failure in (None, "vnc"):
+                        events.extend(["tunnel", "close"])
                     if failure == "vnc":
                         self.assertIn("Expected VNC password authentication only", run.stderr)
                     events.append("delete")
@@ -252,6 +271,8 @@ class LimaInstallTests(unittest.TestCase):
             resolved = options("lima-t3os")
             for setting in ("hostname 127.0.0.1", "port 51234", "user agent", "forwardagent no"):
                 self.assertIn(setting, resolved)
+            guest.write_text(guest.read_text().replace("51234", "51235"))
+            self.assertIn("port 51235", options("lima-t3os"))
             other = options("another-host")
             self.assertIn("port 2222", other)
             self.assertIn("forwardagent yes", other)
