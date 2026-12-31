@@ -12,27 +12,30 @@ installs Tailscale (without joining a network), the agent tools and browser,
 and reboots. It keeps the VM's hostname, console login, kernel track, disk
 layout and swap. It sends no t3os install ping.
 
-## Lima
+## Lima on an Apple silicon Mac
 
-Use a current [Lima](https://lima-vm.io/docs/installation/) with the Ubuntu
-26.04 image template. From the checkout on your Mac, run:
+Install [Lima](https://lima-vm.io/docs/installation/) with the Ubuntu 26.04
+image template. Allow 4 CPUs, 8 GiB of memory, a 64 GiB sparse disk and
+several GB of downloads. Run this from the root of your checkout:
 
 ```sh
-limactl start --name=t3os --tty=false ./vm/t3os.yaml
+vm/lima.sh
 ```
 
-The template uses Apple's virtualization framework, 4 CPUs, 8 GiB of memory
-and a 64 GiB disk. It uses Lima's own SSH key. Check for any global Lima
-overrides that add mounts or forward credentials.
+This creates a VM named `t3os`, provisions it, waits through both reboots,
+registers the desktop tools and runs the smoke test. It uses Lima's SSH
+configuration directly and leaves your Mac's SSH config alone. The VM stays
+running. Connect with `limactl shell t3os`. On the Mac, use
+`limactl stop t3os` to shut it down and `limactl start t3os` to start it again.
 
-To let the usual t3os scripts reach the guest, put this line at the top of
-your Mac's `~/.ssh/config` (adjust the directory if you set `LIMA_HOME`):
+Setup refuses to reuse an existing `t3os` instance. It also checks for host
+mounts, SSH agent forwarding and extra keys from the Mac's SSH directory
+before starting the guest. If setup fails, it keeps the VM for inspection.
+Use `limactl list` to see its state. In a running guest, check
+`sudo journalctl -u t3os-firstboot` and the logs under `/var/lib/t3os/`.
 
-```sshconfig
-Include ~/.lima/t3os/ssh.config
-```
-
-Use `guest=lima-t3os` for the commands below.
+Continue to [Desktop and diagnostics](#desktop-and-diagnostics) to view the
+agent screen.
 
 ## VMware Fusion
 
@@ -44,7 +47,7 @@ Take a clean snapshot. Set `guest=user@address` on your Mac using that login
 and the VM's address, or use an SSH alias. Connect once with
 `ssh "$guest"` and verify the host key before using batch mode.
 
-## Provision from the Mac
+### Provision the VMware guest from the Mac
 
 From the root of this checkout, verify key login and copy just the runtime files.
 This works with uncommitted changes. Use a new guest each time.
@@ -56,13 +59,12 @@ COPYFILE_DISABLE=1 tar -cf - vm/provision.sh VERSION bin/t3os-doctor stick/root 
 ssh -t "$guest" 'sudo bash t3os/vm/provision.sh && sudo reboot'
 ```
 
-Stop if any command fails. The reboot
-disconnects SSH. If Lima stops, use `limactl start t3os`. After reconnecting,
+Stop if any command fails. The reboot disconnects SSH. After reconnecting,
 watch setup with `ssh "$guest" 'sudo journalctl -fu t3os-firstboot'`.
 First boot reboots the guest one more time. If it reports incomplete steps,
 inspect the corresponding logs in `/var/lib/t3os/`.
 
-## Finish the agent screens and check the guest
+### Finish the VMware agent screens and check the guest
 
 After the second reboot, run these commands on the Mac:
 
@@ -72,16 +74,26 @@ stick/desktop.sh "$guest"
 ssh -o BatchMode=yes "$guest" 'python3 -I -' < tests/arm64_vm_smoke.py
 ```
 
+## Desktop and diagnostics
+
 The desktop step sets the VNC password and registers the desktop MCP server
 for both agents. A message that VNC isn't shared on a tailnet is expected.
-Use an SSH tunnel for the shared screen, `ssh -N -L 5999:localhost:5999 "$guest"`,
-then open `vnc://localhost:5999` on the Mac. The password is in
+To reach the shared screen, start an SSH tunnel on your Mac:
+
+```sh
+# Lima
+ssh -F "${LIMA_HOME:-$HOME/.lima}/t3os/ssh.config" -N -L 5999:localhost:5999 lima-t3os
+# VMware Fusion
+ssh -N -L 5999:localhost:5999 "$guest"
+```
+
+Then open `vnc://localhost:5999` on the Mac. The password is in
 `~/.config/t3os/vnc-password` on the Mac by default.
 
 The smoke test checks first-boot records, runs the installed CLIs and requires
 the doctor to confirm the firewall, T3 Code server, browser click, agent
 screens and desktop MCP configuration. It exits nonzero if any required check
-fails or is missing. For the full report, run `ssh "$guest" 't3os doctor'`.
+fails or is missing. For the full report, run `t3os doctor` inside the guest.
 
 The doctor can flag missing hardware watchdogs, limited swap and missing
 reflinks on ext4. Budget extra disk space for copies on such filesystems.
@@ -97,5 +109,5 @@ password. It leaves host folders unmounted and needs no SSH config changes.
 
 The test provisions the guest, waits up to 90 minutes for first boot and its
 reboot, registers the desktop tools and runs the smoke test. It deletes the
-test VM on exit, including after failure. Use the manual steps above if you
-want to keep a guest for debugging.
+test VM on exit, including after failure. Use `vm/lima.sh` if you want to
+keep the guest for debugging.
