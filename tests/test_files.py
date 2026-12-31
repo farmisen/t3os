@@ -189,14 +189,17 @@ class FileTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, error)
 
     def test_every_link_to_this_repo_is_the_right_one(self):
-        """Keep fork update links separate from upstream project links."""
+        """Update and support links point to the fork. Upstream release links are separate."""
         repo, owners = STICK.parent, {}
         for path in repo.rglob("*"):
             name = path.relative_to(repo)
             if path.is_file() and not {".git", ".cache", "__pycache__"} & set(name.parts):
-                found = re.findall(r"github(?:usercontent)?\.com[/:](?:repos/)?([\w-]+)/t3os\b", path.read_text(errors="ignore"))
-                if found:
-                    owners[str(name)] = set(found)
+                for owner, support in re.findall(r"github(?:usercontent)?\.com[/:](?:repos/)?([\w-]+)/t3os\b"
+                                                 r"(/issues\b|/blob/main/SECURITY\.md)?", path.read_text(errors="ignore")):
+                    if support:
+                        self.assertEqual(owner, "farmisen", str(name))
+                    else:
+                        owners.setdefault(str(name), set()).add(owner)
         for name in ("UPDATING.md", "docs/daily-use.md", "vm/README.md", "stick/root/usr/local/bin/t3os"):
             self.assertEqual(owners.pop(name, None), {"farmisen"}, name)
         self.assertIn("README.md", owners)

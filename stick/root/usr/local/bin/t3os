@@ -3,7 +3,7 @@
 
   t3os info              version, updates and hardware of this PC
   t3os guide [topic]     known problems and what to do, from this installation
-  t3os feedback ...      draft a report about t3os. It is sent only after a yes
+  t3os feedback ...      prepare a local draft for a public GitHub issue
   t3os update ...        how to try a newer build of this fork
   t3os doctor ...        check this PC. Changes nothing
 
@@ -29,7 +29,6 @@ import json
 import os
 import pwd
 import re
-import secrets
 import signal
 import socket
 import subprocess
@@ -43,8 +42,6 @@ from urllib.parse import urlencode
 
 REPO = "https://github.com/farmisen/t3os"
 RELEASES = ""  # This fork ships from a checkout and has no release channel.
-INGEST = "https://ingest.t3.codes/v2/events"
-INTAKE = os.environ.get("T3OS_FEEDBACK_URL", INGEST)
 
 HISTORY = Path("/var/lib/t3os/history.jsonl")  # the installer writes the first line
 RELEASE_TEXT = Path("/usr/local/lib/t3os/release")
@@ -57,9 +54,8 @@ DRAFTS = Path.home() / ".local/state/t3os/feedback"
 
 KINDS = ("bug", "confusing", "missing_capability", "wrong_docs", "other")
 AREAS = ("install", "update", "kernel", "network", "screens", "browser", "disk", "tools", "guide", "other")
-LIMITS = {"expected": 1000, "actual": 4000, "workaround": 1000}  # characters. The intake has the same limits
+LIMITS = {"expected": 1000, "actual": 4000, "workaround": 1000}  # characters
 MAX_LINK = 7000  # GitHub refuses a URL of about 8,000 characters
-MAX_SENT_PER_DAY = 10
 DONE_FIELDS = ("applied", "skipped", "kept", "pending", "doctor")
 
 
@@ -67,12 +63,12 @@ class Stop(Exception):
     """A message for the agent. The command exits with 1."""
 
 
-def curl(url: str, seconds: int, *args: str, data: Optional[bytes] = None) -> Tuple[int, bytes]:
+def curl(url: str, seconds: int) -> Tuple[int, bytes]:
     """(HTTP status, body). The status is 0 when there is no answer in time."""
     https = [] if url.startswith("http://") else ["--proto", "=https", "--proto-redir", "=https"]
     done = subprocess.run(
         ["curl", "-q", "-sSL", "-m", str(seconds), "--max-filesize", "20M", "-A", "t3os", "-w", "\n%{http_code}",
-         *https, *args, url], input=data, stdin=subprocess.DEVNULL if data is None else None,
+         *https, url], stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     body, _, status = done.stdout.rpartition(b"\n")
     return (int(status) if done.returncode == 0 and status.isdigit() else 0), body
@@ -262,8 +258,7 @@ def hardware() -> str:
 
 
 def test_note() -> str:
-    changed = [url for url, normal in ((RELEASES, ""), (INTAKE, INGEST)) if url != normal]
-    return f"TEST: this uses {' and '.join(changed)}, not the real t3os project.\n" if changed else ""
+    return f"TEST: this uses {RELEASES}, not the real t3os project.\n" if RELEASES else ""
 
 
 def compare(now: dict, newest: Optional[Release]) -> str:
@@ -316,7 +311,7 @@ def info(_: argparse.Namespace) -> None:
     print(f"PC: {hardware()}, {cpu}, {os.cpu_count()} threads, {memory:.0f} GB RAM, Linux {os.uname().release}")
     drafts = [d for d in read_drafts() if not d.get("sent")]
     if drafts:
-        print(f"Feedback drafts that wait for a yes or no from your user: {len(drafts)}. See: t3os feedback list")
+        print(f"Local feedback drafts: {len(drafts)}. See: t3os feedback list")
     print(f"Record: {HISTORY}. Checks: t3os doctor. Known problems: t3os guide")
 
 
@@ -451,11 +446,12 @@ def field(name: str, text: str) -> str:
 
 
 def block(name: str, report: dict) -> str:
-    """Everything that a send shares, for the agent to repeat."""
+    """The masked preview to show before preparing a public issue link."""
     now, first = (label({"version": report[v], "commit": report[c], "modified": report[m]}) for v, c, m in (
         ("version", "commit", "modified"), ("installedVersion", "installedCommit", "installedModified")))
     return "\n".join((
-        f"**Report for the t3os team** (draft {name})",
+        f"**Draft {name} for {REPO}/issues**",
+        "Everyone can read public issues. Keep secrets and security reports out.",
         f"- Kind: {report['kind']}, about: {report['area']}",
         *(field(key, report[key]) for key in LIMITS),
         f"- PC: {report['hardware']}, Linux {report['kernel']}",
@@ -482,27 +478,25 @@ def issue_link(report: dict) -> str:
 def feedback(args: argparse.Namespace) -> None:
     if args.action == "list":
         for draft in read_drafts():
-            print(f"{'Sent ' + draft['sent'] if draft.get('sent') else 'NOT SENT'}\n{block(draft['id'], draft['report'])}\n")
+            if draft.get("sent"):
+                print(f"Sent {draft['sent']}")
+            print(block(draft["id"], draft["report"]), end="\n\n")
         return
     if args.action == "send":
         draft = find_draft(args.id)
-        if args.shown or draft.get("sent"):
-            return send(draft)
-        # Test sessions often gave their user only a summary, and then took the yes as a yes to all of it.
-        print(f"""NOT SENT YET. A send shares exactly this:
-
-{block(args.id, draft['report'])}
-
-Compare this block with your last message, line by line. Did your user see every line of it, also PC, t3os and Failed
-checks, before they said yes?
-  No, a line is missing or shorter:  show them the whole block now, ask again, and wait for the answer.
-  Yes, every line:                   t3os feedback send {args.id} --shown""")
-        return
+        if draft.get("sent"):
+            raise Stop(f"{args.id} was already sent on {draft['sent']}.")
+        if args.shown:
+            print("Nothing was sent. Give this link to your user. Opening it shares the prefilled fields with GitHub. "
+                  "Only the user should open, review and submit the public issue under their GitHub name.")
+            print(issue_link(draft["report"]))
+            return
+        return preview(draft)
     if args.action == "drop":
         if find_draft(args.id).get("sent"):
             raise Stop(f"{args.id} was already sent.")
         (DRAFTS / f"{args.id}.json").unlink()
-        print(f"Deleted draft {args.id}. Nothing was sent.")
+        print(f"Deleted local draft {args.id}. This leaves any GitHub issue unchanged.")
         return
     draft_report(args)
 
@@ -535,59 +529,27 @@ def draft_report(args: argparse.Namespace) -> None:
         DRAFTS.mkdir(parents=True, exist_ok=True)
         with (DRAFTS / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            # The doctor takes a while. In that time another agent can save this report, show it to the
-            # user and send it. Then that one counts, because the user said yes to it.
+            # Keep the preview another agent may have shown while the doctor ran.
             draft = saved_draft(name)
             if not draft:
                 draft = {"id": name, "report": {**report, "failedChecks": checks}}
                 save(draft)
     if draft.get("sent"):
         raise Stop(f"This exact report was sent on {draft['sent']}. Do not send it again.")
-    print(f"""{test_note()}Draft {name} is saved on this PC. Nothing was sent. "~", USER, box, IP and [redacted] replace private text.
-If something private is left, or it is wrong: t3os feedback drop {name}, and write it again.
+    preview(draft)
 
-The team cannot answer, because the report is anonymous. For an answer, your user can open this link, read it and
-submit it. That is public, under their GitHub name:
-{issue_link(draft['report'])}
 
-Your user does not see this output. PUT ALL OF THIS BLOCK IN YOUR NEXT MESSAGE TO THEM, also when your task is done:
+def preview(draft: dict) -> None:
+    name = draft["id"]
+    print(f"""Draft {name} is saved on this PC. Nothing was sent. Check the masking before sharing.
+If private information remains, run t3os feedback drop {name} and write a new draft.
+
+Show your user this whole preview and ask whether to prepare a link. Opening it shares the fields with GitHub.
 
 {block(name, draft['report'])}
 
-**Can I send this report to the t3os team?** This is everything in it. It has no name or ID of you or this PC.
-
-Then wait. Yes: t3os feedback send {name}. No: t3os feedback drop {name}. No answer: do not send it. The draft stays, and
-`t3os info` shows it to the next session.""")
-
-
-def uuid7() -> str:
-    """The intake takes only version 7. Python has it from 3.14."""
-    value = (int(time.time() * 1000) << 80 | secrets.randbits(80)) & ~(0xF << 76 | 0x3 << 62) | 0x7 << 76 | 0x2 << 62
-    text = f"{value:032x}"
-    return "-".join((text[:8], text[8:12], text[12:16], text[16:20], text[20:]))
-
-
-def send(draft: dict) -> None:
-    now = datetime.now(timezone.utc)
-    stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    if draft.get("sent"):
-        raise Stop(f"{draft['id']} was already sent on {draft['sent']}.")
-    today = [d for d in read_drafts() if d.get("sent") and
-             (now - datetime.strptime(d["sent"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)).days < 1]
-    if len(today) >= MAX_SENT_PER_DAY:
-        raise Stop(f"This PC already sent {len(today)} reports in 24 hours. The draft stays here.")
-    # Saved first. A retry after a lost answer has the same ID and time, so the intake counts it once.
-    draft.setdefault("event", {"uuid": uuid7(), "timestamp": stamp})
-    save(draft)
-    event = {"event": "t3os.feedback", **draft["event"], "properties": draft["report"]}
-    body = {"schemaVersion": 2, "tier": "minimal", "installId": None, "events": [event]}
-    status, _ = curl(INTAKE, 15, "-H", "content-type: application/json", "--data-binary", "@-", data=json.dumps(body).encode())
-    if not 200 <= status < 300:
-        reason = f"the server answered {status}" if status else "the server did not answer"
-        raise Stop(f"{test_note()}NOT SENT: {reason}. Draft {draft['id']} stays on this PC. Try once more later, or give your user this\n"
-                   f"link. They can read it and submit it. It is public:\n{issue_link(draft['report'])}")
-    save({**draft, "sent": stamp})
-    print(f"{test_note()}Sent {draft['id']}. A copy stays in {DRAFTS}.")
+After approval, run t3os feedback send {name} --shown. Only the user should open the link and submit the issue.
+If declined, run t3os feedback drop {name}. Without an answer, leave the draft here.""")
 
 
 # ------------------------------------------------------------------ update
@@ -797,12 +759,11 @@ def parse(argv: List[str]) -> argparse.Namespace:
     sub.add_argument("topic", nargs="?")
     sub.set_defaults(run=guide)
 
-    sub = verbs.add_parser("feedback", help="draft a report about t3os, send it after a yes",
-                           description="Draft a report about t3os itself, not about your user's code, and not about a "
-                                       "problem that `t3os guide catches` lists, unless its fix did not work. Use your own "
-                                       "words. Give the facts that somebody needs to find the bug: the command, the exact error, and "
-                                       "what you tried. Short is fine. Leave out names, code and what your user wrote. A draft is "
-                                       "not sent.")
+    sub = verbs.add_parser("feedback", help="prepare a local draft for a public GitHub issue",
+                           description=f"Draft a masked report for {REPO}/issues. Everyone can read public issues. "
+                                       "Describe the command, error and what you tried. Omit names, code, user messages, "
+                                       "secrets, private logs and security reports. Show the full draft to your user "
+                                       "and ask before preparing a link. Only the user submits the issue on GitHub.")
     actions = sub.add_subparsers(dest="action", metavar="<kind or action>", required=True)
     for kind in KINDS:
         one = actions.add_parser(kind, help="draft a report of this kind")
@@ -812,9 +773,9 @@ def parse(argv: List[str]) -> argparse.Namespace:
                          f"show it, up to {LIMITS['actual']} characters. Use - to read it from stdin, for text with quotes or lines")
         one.add_argument("--workaround", default="", help=f"what you tried, and what helped, up to {LIMITS['workaround']} characters")
     actions.add_parser("list", help="all drafts and sent reports")
-    one = actions.add_parser("send", help="send a draft. Only after your user said yes to its text")
+    one = actions.add_parser("send", help="preview a draft or print a link after approval. Never posts it")
     one.add_argument("id")
-    one.add_argument("--shown", action="store_true", help="your user saw the whole report, not a summary, and said yes")
+    one.add_argument("--shown", action="store_true", help="your user saw the entire draft and approved a public issue link")
     actions.add_parser("drop", help="delete a draft").add_argument("id")
     sub.set_defaults(run=feedback)
 

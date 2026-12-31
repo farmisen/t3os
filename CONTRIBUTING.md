@@ -23,11 +23,12 @@ free to fork.
 ## The best way to help
 
 **Bug reports are the best help.** Use the
-[issue form](https://github.com/pingdotgg/t3os/issues/new/choose), and say which PC you have.
+[issue form](https://github.com/farmisen/t3os/issues/new/choose), and say which PC you have.
 If we ask for more information and get no reply in 7 days, the issue is closed.
 
-An agent on the PC can also send `t3os feedback`. That is private and anonymous, so we cannot
-answer it. Open an issue if you want an answer.
+The fork's issues are public. Use `t3os feedback` to draft a masked report locally.
+Review it before opening a prefilled link and submitting the issue yourself.
+Keep secrets and [security reports](SECURITY.md) out of public issues.
 
 Then help us find things we can close.
 

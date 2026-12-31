@@ -16,7 +16,8 @@ First install the tools that you need:
 - **Fedora:** run `sudo dnf install xorriso`.
 - **Arch:** run `sudo pacman -S libisoburn`.
 
-Then get t3os:
+For this fork's reporting defaults, work in your checkout and skip the download
+below. The download installs upstream t3os, which enables the install ping by default.
 
 ```sh
 sh -c 'd=$(mktemp -d ~/.t3os.XXXXXX) && curl -fsSL https://github.com/pingdotgg/t3os/releases/latest/download/t3os.tar.gz | tar xzf - -C "$d" && mv "$d/t3os" ~ && rmdir "$d"'
@@ -54,7 +55,7 @@ on this computer. Add lines for more:
 | `T3OS_TIMEZONE=Europe/Berlin` | Another time zone |
 | `WIFI_SSID="Home Network"` and `WIFI_PASS_FILE=~/.config/t3os/secrets/wifi` | Joins this Wi-Fi network |
 | `TS_AUTHKEY_FILE=~/.config/t3os/secrets/tailscale` | Joins your tailnet with a [Tailscale auth key](https://login.tailscale.com/admin/settings/keys) |
-| `T3OS_INSTALL_PING=0` | Turns off the [anonymous ping](security.md#what-t3os-sends) after the install. `DO_NOT_TRACK=1` works too |
+| `T3OS_INSTALL_PING=0` | Off by default in this fork. Set to `1` to opt in to [one install ping to T3](security.md#what-t3os-sends). `DO_NOT_TRACK=1` keeps it off |
 
 Make a Tailscale key that is **not** reusable. It works once, so nobody can use it
 again if you lose the stick.

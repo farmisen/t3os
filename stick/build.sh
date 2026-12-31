@@ -21,8 +21,8 @@
 #   T3CODE_CHANNEL                stable (default), nightly, or preview
 #   T3OS_HERDR                    install herdr (0 by default)
 #   T3OS_T3CODE                   install T3 Code (1 by default)
-#   T3OS_INSTALL_PING             0: the box does not count itself after the install
-#                                 (docs/security.md). DO_NOT_TRACK=1 does the same.
+#   T3OS_INSTALL_PING             0 (default): off. 1: send one install ping to T3.
+#                                 DO_NOT_TRACK=1 keeps it off (docs/security.md).
 #   WIFI_SSID, WIFI_PASS_FILE     Wi-Fi. WIFI_PASS also works, but keep
 #                                 secrets out of command lines.
 #   TS_AUTHKEY_FILE, TS_TAGS      Tailscale: an auth key (tskey-auth-...) or an
@@ -230,10 +230,8 @@ for n in "$prefix" "${T3OS_HOSTNAME:-ok}"; do
 done
 channel=${T3CODE_CHANNEL:-stable}
 [[ $channel =~ ^(stable|nightly|preview)$ ]] || fail "T3CODE_CHANNEL must be stable, nightly, or preview"
-# Either variable turns the ping off. An unclear value does too.
-ping=1
-[[ ${T3OS_INSTALL_PING:-1} == 1 ]] || ping=0
-[[ ${DO_NOT_TRACK:-0} =~ ^(0|false)$ ]] || ping=0
+ping=0
+[[ ${T3OS_INSTALL_PING:-0} == 1 && ${DO_NOT_TRACK:-0} =~ ^(0|false)$ ]] && ping=1
 zone=${T3OS_TIMEZONE:-$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*zoneinfo/||p' || true)}
 zone=${zone:-UTC}
 (LC_ALL=C; [[ $zone =~ ^[A-Za-z0-9_+/-]+$ ]]) || fail "T3OS_TIMEZONE '$zone' is not a time zone name"
@@ -465,7 +463,7 @@ if [[ -n ${TS_AUTHKEY:-} ]]; then row "Tailscale key" "${TS_AUTHKEY_FILE:-TS_AUT
 if [[ -n ${T3OS_PASSWORD_HASH:-} ]]; then row "Password hash" T3OS_PASSWORD_HASH; fi
 echo
 if ((ping)); then
-  echo "After the install, the PC sends one anonymous \"install completed\" ping. T3OS_INSTALL_PING=0 turns it off."
+  echo "After the install, the PC sends one anonymous \"install completed\" ping to ingest.t3.codes. T3OS_INSTALL_PING=0 turns it off."
 else
   echo "The PC does not send the \"install completed\" ping."
 fi

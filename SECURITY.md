@@ -1,7 +1,13 @@
 # Security
 
-Report a problem in private: [open a security report](https://github.com/pingdotgg/t3os/security/advisories/new).
-Please do not open a public issue for it. Only the newest release gets fixes.
+**Keep security reports and secrets out of public issues and `t3os feedback`.**
+For problems specific to this fork, contact the maintainer privately. If you
+have no private contact, wait for a private channel before sharing details.
+GitHub private vulnerability reporting is currently disabled on this fork.
+
+If the problem also affects upstream t3os, use
+[upstream's private reporting form](https://github.com/pingdotgg/t3os/security/advisories/new)
+for the upstream problem.
 
 ## What t3os promises
 

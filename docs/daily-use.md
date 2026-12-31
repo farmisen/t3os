@@ -123,7 +123,7 @@ Your agents use it, and you can too: `ssh t3os t3os info`.
 |---|---|
 | `t3os info` | Installed version, update history and hardware |
 | `t3os guide catches` | [Known catches](../README.md#known-catches) from the installed checkout, available offline |
-| `t3os feedback --help` | How to write a report about t3os. It is sent only after you say yes |
+| `t3os feedback --help` | Prepare a [local draft](security.md#what-t3os-sends) for a public issue. You submit it on GitHub |
 | `t3os update` | How to try a newer checkout of the fork |
 | `t3os doctor` | The check below, on the PC itself |
 

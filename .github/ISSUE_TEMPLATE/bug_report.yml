@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        This is public. Do not paste passwords, keys, your Wi-Fi name, `build.env`, or files from `stick/.cache`.
-        Found a security problem? Use [private reporting](https://github.com/pingdotgg/t3os/security/advisories/new) instead.
-        Search the open issues first. An agent on the PC can also send `t3os feedback`, but that is anonymous, so nobody can answer it.
+        Everyone can read this issue. Omit secrets, Wi-Fi names, `build.env` and files from `stick/.cache`.
+        Keep security problems private. Follow [SECURITY.md](https://github.com/farmisen/t3os/blob/main/SECURITY.md).
+        Search existing issues first. If you used `t3os feedback`, check every prefilled field before submitting.
   - type: textarea
     id: what
     attributes:

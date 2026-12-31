@@ -1,4 +1,4 @@
-"""Tests for the `t3os` command. A local server stands in for GitHub and for the feedback intake."""
+"""Tests for the `t3os` command. A local server stands in for GitHub releases."""
 
 import concurrent.futures
 import contextlib
@@ -21,6 +21,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 BOX = ROOT / "stick/root"
@@ -69,11 +70,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body or b"")
 
-    def do_POST(self):
-        self.server.posted.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
-        self.send_response(self.server.answer)
-        self.end_headers()
-
     def log_message(self, *_):
         pass
 
@@ -83,7 +79,7 @@ class CommandTests(unittest.TestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()) if hasattr(self, "enterContext") else self.folder())
         with mock.patch("socket.getfqdn"):  # the name of 127.0.0.1 can take a Mac 35 s
             self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.server.files, self.server.asked, self.server.posted, self.server.answer = {}, [], [], 204
+        self.server.files, self.server.asked = {}, []
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -100,7 +96,7 @@ class CommandTests(unittest.TestCase):
         self.history.write_text(json.dumps(INSTALL) + "\n")
         (self.tmp / "wifi.yaml").write_text('access-points:\n  "Attic Net":\n    password: "correct \\"horse"\n')
         for patch in (mock.patch.multiple(
-                t3os, RELEASES=base + "/releases", REPO=base, INTAKE=base + "/v2/events", HISTORY=self.history,
+                t3os, RELEASES=base + "/releases", HISTORY=self.history,
                 RELEASE_TEXT=self.tmp / "none", GUIDE=self.tmp / "guide", DOCTOR=ROOT / "bin/t3os-doctor",
                 WIFI=self.tmp / "wifi.yaml", CACHE=self.tmp / "cache", DRAFTS=self.tmp / "drafts",
                 SETTINGS=self.tmp / "settings",
@@ -270,63 +266,55 @@ class FeedbackTests(CommandTests):
         code, out = self.run_command("feedback", "bug", *(a for k, v in args.items() for a in (f"--{k}", v)))
         return code, out, [d["id"] for d in t3os.read_drafts()]
 
-    def test_nothing_is_sent_before_send_and_then_only_what_was_shown(self):
-        code, out, [name] = self.draft()
-        self.assertEqual((code, self.server.posted, self.server.asked), (0, [], []))
+    @mock.patch.object(t3os, "curl", side_effect=AssertionError("feedback made a network request"))
+    def test_only_an_approved_preview_gives_a_public_issue_link(self, curl):
+        code, out, [name] = self.draft("Attic Net disconnected", workaround="try Ethernet")
+        self.assertEqual(code, 0, out)
         self.assertIn("Nothing was sent", out)
-        code, again = self.run_command("feedback", "send", name)
-        self.assertEqual((code, self.server.posted), (0, []), "the first send only asks")
-        self.assertIn(out[out.index("**Report for"):out.index("**Can I send")].strip(), again)
-        self.assertEqual(self.run_command("feedback", "send", name, "--shown")[0], 0)
-        [body] = self.server.posted
-        self.assertIsNone(body["installId"])
-        [event] = body["events"]
-        self.assertEqual(event["event"], "t3os.feedback")
-        self.assertRegex(event["uuid"], r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
-        shown = out[out.index("**Report for"):]
-        for key, value in event["properties"].items():
-            text = {"commit": "aaaaaaa", "installedCommit": "aaaaaaa", "workaround": "none", "failedChecks": "screen.browser",
-                    "modified": "0.0.1 (aaaaaaa),", "installedModified": "0.0.1 (aaaaaaa),"}.get(key, str(value))
-            self.assertIn(text, shown, key)
-        self.assertNotIn("build", event["properties"])
-        code, out = self.run_command("feedback", "send", name, "--shown")
-        self.assertEqual((code, len(self.server.posted)), (1, 1), out)
-        self.assertEqual(self.draft()[0], 1, "the same report again")
+        report = t3os.read_drafts()[0]["report"]
+        preview = t3os.block(name, report)
+        for text in (out, self.run_command("feedback", "list")[1], self.run_command("feedback", "send", name)[1]):
+            self.assertIn(preview, text)
+            self.assertIn("github.com/farmisen/t3os/issues", text)
+            self.assertIn("public", text)
+            self.assertIn("security reports", text)
+            self.assertIn("Failed checks: screen.browser", text)
+            self.assertNotIn("Attic Net", text)
+            self.assertNotIn("/issues/new?", text)
+        code, link = self.run_command("feedback", "send", name, "--shown")
+        self.assertEqual(code, 0, link)
+        self.assertIn("Nothing was sent", link)
+        url = urlsplit(link.splitlines()[-1])
+        self.assertEqual((url.scheme, url.netloc, url.path), ("https", "github.com", "/farmisen/t3os/issues/new"))
+        fields = parse_qs(url.query)
+        self.assertEqual(fields["template"], ["bug_report.yml"])
+        self.assertEqual(fields["version"], ["0.0.1 (aaaaaaa)"])
+        self.assertIn(report["hardware"], fields["hardware"][0])
+        for key in t3os.LIMITS:
+            self.assertIn(report[key], fields["what"][0])
+        self.assertNotIn("Attic Net", str(fields))
+        self.assertNotIn("sent", t3os.read_drafts()[0])
+        self.assertEqual(self.run_command("feedback", "drop", name)[0], 0)
+        self.assertEqual(t3os.read_drafts(), [])
+        curl.assert_not_called()
 
-    def test_a_slow_doctor_does_not_change_a_report_that_another_agent_showed_or_sent(self):
-        for sent in (False, True):
-            def slow_doctor():
-                """In this time, another agent makes the same draft, and maybe sends it."""
-                with mock.patch.object(t3os, "failed_checks", return_value=["screen.browser"]):
-                    _, _, [name] = self.draft(f"sent {sent}")
-                if sent:
-                    self.assertEqual(self.run_command("feedback", "send", name, "--shown")[0], 0)
-                before.append((t3os.DRAFTS / f"{name}.json").read_bytes())
-                return ["boot.kernel"]
+    def test_a_slow_doctor_keeps_the_preview_another_agent_already_showed(self):
+        def slow_doctor():
+            with mock.patch.object(t3os, "failed_checks", return_value=["screen.browser"]):
+                self.draft()
+            return ["boot.kernel"]
 
-            before = []
-            with self.subTest(sent=sent), mock.patch.object(t3os, "failed_checks", side_effect=slow_doctor):
-                code, out, [name] = self.draft(f"sent {sent}")
-                self.assertEqual((t3os.DRAFTS / f"{name}.json").read_bytes(), before[0])
-                self.assertEqual(code, int(sent), out)
-                self.assertIn("was sent on" if sent else "Failed checks: screen.browser", out)
-                (t3os.DRAFTS / f"{name}.json").unlink()
+        with mock.patch.object(t3os, "failed_checks", side_effect=slow_doctor):
+            code, out, [name] = self.draft()
+        self.assertEqual(code, 0, out)
+        self.assertIn("Failed checks: screen.browser", out)
+        self.assertEqual(t3os.find_draft(name)["report"]["failedChecks"], ["screen.browser"])
 
-    def test_a_failed_send_keeps_the_draft_and_gives_the_link(self):
-        _, _, [name] = self.draft()
-        real = t3os.datetime
-        for minute, answer in enumerate((400, 503)):
-            self.server.answer = answer
-            with mock.patch.object(t3os, "datetime", wraps=real) as clock:
-                clock.now.side_effect = lambda zone: real(2026, 12, 22, 3, minute, tzinfo=zone)
-                code, out = self.run_command("feedback", "send", name, "--shown")
-            self.assertEqual(code, 1)
-            self.assertIn(f"NOT SENT: the server answered {answer}", out)
-            self.assertIn("/issues/new?template=bug_report.yml", out)
-        self.server.answer = 204
-        self.assertEqual(self.run_command("feedback", "send", name, "--shown")[0], 0)
-        events = [body["events"][0] for body in self.server.posted]
-        self.assertEqual((len(events), len({json.dumps(event) for event in events})), (3, 1), "a retry is the same event")
+    def test_feedback_help_identifies_the_destination(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit):
+            t3os.parse(["feedback", "--help"])
+        self.assertIn("github.com/farmisen/t3os/issues", out.getvalue())
+        self.assertIn("public", out.getvalue())
 
     @mock.patch.object(socket, "gethostname", lambda: "test-host")
     def test_private_text_is_masked(self):
@@ -349,10 +337,13 @@ class FeedbackTests(CommandTests):
         for text in ("Sam’s\u00a0iPhone", t3os.tidy("Sam’s\u00a0iPhone"), r"Sam\xe2\x80\x99s\xc2\xa0iPhone"):
             self.assertEqual(clean(f"ssid={text}"), "ssid=[redacted]")
 
-    def test_drop_deletes_and_long_text_is_refused(self):
+    @mock.patch.object(t3os, "curl", side_effect=AssertionError("feedback made a network request"))
+    def test_drop_deletes_and_long_text_is_refused(self, curl):
         _, _, [name] = self.draft()
         self.assertEqual(self.run_command("feedback", "drop", name)[0], 0)
         self.assertEqual(t3os.read_drafts(), [])
+        self.assertEqual(self.run_command("feedback", "send", name, "--shown")[0], 1)
+        curl.assert_not_called()
         for name, limit in t3os.LIMITS.items():
             code, out, drafts = self.draft(**{**{"actual": "x"}, name: "x " * (limit // 2) + "xyz"})
             self.assertEqual((code, drafts), (1, []))
@@ -380,24 +371,17 @@ class FeedbackTests(CommandTests):
         self.assertIn(" t3os-spaced.service\nfailed ", actual)
         self.assertIn("\ufffd", actual)
 
-    def test_a_report_at_the_limit_is_sent_whole_and_the_link_stays_short(self):
+    def test_a_report_at_the_limit_keeps_the_whole_preview_and_a_short_link(self):
         full = {name: ("😀 " * limit)[:limit - 1] + "." for name, limit in t3os.LIMITS.items()}
         code, out, [name] = self.draft(**full)
+        self.assertEqual(code, 0, out)
+        for value in full.values():
+            self.assertIn(value, out)
+        code, out = self.run_command("feedback", "send", name, "--shown")
         self.assertEqual(code, 0, out)
         [link] = [line for line in out.splitlines() if "/issues/new?" in line]
         self.assertLessEqual(len(link), t3os.MAX_LINK)
         self.assertIn("paste the whole report there", out)
-        self.run_command("feedback", "send", name, "--shown")
-        sent = self.server.posted[0]["events"][0]["properties"]
-        self.assertEqual({key: sent[key] for key in full}, full)
-        for value in full.values():
-            self.assertIn(value, out)
-
-    def test_a_loop_cannot_flood(self):
-        for n in range(t3os.MAX_SENT_PER_DAY + 1):
-            self.draft(f"problem {n}")
-        codes = [self.run_command("feedback", "send", d["id"], "--shown")[0] for d in t3os.read_drafts()]
-        self.assertEqual(codes, [0] * t3os.MAX_SENT_PER_DAY + [1])
 
 
 class ForkTests(CommandTests):
