@@ -69,8 +69,7 @@ After the second reboot, run these commands on the Mac:
 ```sh
 ssh "$guest" 'test -f /var/lib/t3os/done && t3os info'
 stick/desktop.sh "$guest"
-ssh "$guest" 'claude --version && codex --version && t3 --version && google-chrome --version'
-ssh "$guest" 't3os doctor'
+ssh -o BatchMode=yes "$guest" 'python3 -I -' < tests/arm64_vm_smoke.py
 ```
 
 The desktop step sets the VNC password and registers the desktop MCP server
@@ -79,7 +78,12 @@ Use an SSH tunnel for the shared screen, `ssh -N -L 5999:localhost:5999 "$guest"
 then open `vnc://localhost:5999` on the Mac. The password is in
 `~/.config/t3os/vnc-password` on the Mac by default.
 
-Check the browser, firewall and agent screens. The doctor can flag missing
-hardware watchdogs, limited swap and missing reflinks on ext4. Budget extra
-disk space for copies on such filesystems. Use a clean snapshot or a fresh VM
-to try another build. The upstream update guide assumes a USB installation.
+The smoke test checks first-boot records, runs the installed CLIs and requires
+the doctor to confirm the firewall, T3 Code server, browser click, agent
+screens and desktop MCP configuration. It exits nonzero if any required check
+fails or is missing. For the full report, run `ssh "$guest" 't3os doctor'`.
+
+The doctor can flag missing hardware watchdogs, limited swap and missing
+reflinks on ext4. Budget extra disk space for copies on such filesystems.
+Use a clean snapshot or a fresh VM to try another build. The upstream update
+guide assumes a USB installation.
