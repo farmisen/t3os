@@ -217,6 +217,9 @@ your PC. The same secrets are on your computer, in `~/.config/t3os/secrets` and
 
 ## Try it in a virtual machine
 
+On an Apple silicon Mac, follow the [experimental ARM64 VM guide](../vm/README.md)
+for Lima or VMware Fusion. The ISO below is for Intel and AMD processors.
+
 You can look at t3os before you erase a PC. Do steps 1 to 3, but do not write the USB
 drive. The installer is the file `stick/.cache/t3os-*.iso`.
 
@@ -238,5 +241,4 @@ We tested this with QEMU and KVM on Linux, also with the disk and CD drive that 
 uses by default. It also works in Hyper-V: Generation 2, static memory, an External virtual
 switch, and Secure Boot with the template `Microsoft UEFI Certificate Authority`. It also
 works in VMware ESXi 8: UEFI with Secure Boot off, PVSCSI disk, VMXNET3 network, and a SATA
-CD drive. We did not test VirtualBox. A Mac with Apple silicon does not work, because it has
-another kind of processor.
+CD drive. We did not test VirtualBox.

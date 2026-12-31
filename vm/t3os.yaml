@@ -1,0 +1,22 @@
+# Apple Silicon. Inherit only the Ubuntu images, not Lima's home directory mount.
+base:
+  - template:_images/ubuntu-26.04
+vmType: vz
+arch: aarch64
+cpus: 4
+memory: "8GiB"
+disk: "64GiB"
+user:
+  name: agent
+  comment: t3os
+  uid: 1001
+  home: "/home/{{.User}}"
+  shell: /bin/bash
+mounts: []
+ssh:
+  loadDotSSHPubKeys: false
+  forwardAgent: false
+propagateProxyEnv: false
+containerd:
+  system: false
+  user: false
