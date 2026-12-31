@@ -206,9 +206,8 @@ password is in `~/.config/t3os/vnc-password` on the Mac by default. If SSH
 reports that the address is in use, change 15999 in both the command and the
 VNC URL. Press Ctrl-C in Terminal to close the tunnel.
 
-Run `t3os guide` inside the guest to list help topics. If GitHub is unreachable
-and there is no cached release, `t3os guide catches` and `t3os guide firewall`
-use the copy installed from your checkout.
+Run `t3os guide` inside the guest to list help topics. The guide always uses
+the copy installed from your checkout, even if a release was cached earlier.
 
 The smoke test checks first-boot records and the offline guide, then runs
 the installed CLIs. It requires the doctor to confirm the firewall, hourly
@@ -222,7 +221,7 @@ reflinks on ext4. Budget extra disk space for copies on such filesystems.
 
 ## Trying a newer t3os build
 
-The upstream release procedure assumes a USB installation. On these VMs,
+Review a fresh checkout of [the fork](https://github.com/farmisen/t3os). In the guest,
 `t3os info`, `t3os update` and `t3os guide update` explain how to try a fresh
 build. The guest skips USB release notices and version comparisons, and
 `t3os update start` refuses to record a USB release as the target. Ubuntu
@@ -230,7 +229,11 @@ and agent tool updates continue as usual.
 
 To keep your current guest intact, run the disposable Lima test below from
 the new checkout or provision a separate VMware guest from a clean snapshot.
-Keep a backup of your projects before replacing a guest.
+For a persistent replacement, back up your work and settings outside the
+guest. Create a new guest with the same tool choices. For Lima, set
+`LIMA_HOME` to a new absolute path before running `vm/lima.sh` and use that
+path for the new guest's SSH config. Restore your projects, sign in and
+check `t3os doctor` before retiring the old guest.
 
 ## Test a checkout in a disposable Lima VM
 

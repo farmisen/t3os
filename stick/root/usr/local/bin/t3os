@@ -2,16 +2,15 @@
 """Facts, guidance and feedback for agents on a t3os PC.
 
   t3os info              version, updates and hardware of this PC
-  t3os guide [topic]     known problems and what to do, from the newest release
+  t3os guide [topic]     known problems and what to do, from this installation
   t3os feedback ...      draft a report about t3os. It is sent only after a yes
-  t3os update ...        what a newer release changes, and the record of an update
+  t3os update ...        how to try a newer build of this fork
   t3os doctor ...        check this PC. Changes nothing
 
 This command prints, and it records. You do the work. It never changes the
 system, and it never runs anything that it downloads.
 
-It asks GitHub which release is the newest when you run info, guide, update or
-doctor, and once a day when a session starts. The doctor also asks Google or
+The guide and update instructions work offline. The doctor asks Google or
 Cloudflare for the time. A new feedback draft runs the doctor, but sends
 nothing from the report.
 
@@ -42,12 +41,10 @@ from pathlib import Path
 from typing import Callable, List, NamedTuple, Optional, Tuple
 from urllib.parse import urlencode
 
-GITHUB = "https://github.com/pingdotgg/t3os/releases"
+REPO = "https://github.com/farmisen/t3os"
+RELEASES = ""  # This fork ships from a checkout and has no release channel.
 INGEST = "https://ingest.t3.codes/v2/events"
-# For tests. Every output that used one of them says so.
-RELEASES = os.environ.get("T3OS_RELEASES_URL", GITHUB).rstrip("/")
 INTAKE = os.environ.get("T3OS_FEEDBACK_URL", INGEST)
-REPO = re.sub(r"/releases$", "", RELEASES)
 
 HISTORY = Path("/var/lib/t3os/history.jsonl")  # the installer writes the first line
 RELEASE_TEXT = Path("/usr/local/lib/t3os/release")
@@ -188,9 +185,12 @@ def newest_copy(newest: Optional[Release]) -> Tuple[Copy, str]:
 # ----------------------------------------------------------------- this PC
 
 
-VM_UPDATE = ("This ARM64 VM uses a local t3os build. The USB release instructions do not apply. "
-             "To test a newer build in a fresh VM, run tests/lima-install.sh from the new checkout on your Mac. "
-             "It deletes the test VM and keeps this guest. See vm/README.md.")
+VM_UPDATE = (f"This ARM64 VM uses a local t3os build. Review a fresh checkout of {REPO} on your Mac. "
+             "Run tests/lima-install.sh there to test a fresh VM. It deletes the test VM and keeps this guest. "
+             "Back up your work before replacing the guest. See vm/README.md.")
+USB_UPDATE = (f"This USB installation has no release channel. Review a fresh checkout of {REPO}. "
+              "Back up and verify your data before a fresh install. The installer erases the disk. "
+              "Run t3os guide update for the steps.")
 
 
 def vm_install() -> bool:
@@ -262,7 +262,7 @@ def hardware() -> str:
 
 
 def test_note() -> str:
-    changed = [url for url, normal in ((RELEASES, GITHUB), (INTAKE, INGEST)) if url != normal]
+    changed = [url for url, normal in ((RELEASES, ""), (INTAKE, INGEST)) if url != normal]
     return f"TEST: this uses {' and '.join(changed)}, not the real t3os project.\n" if changed else ""
 
 
@@ -298,7 +298,10 @@ def info(_: argparse.Namespace) -> None:
     else:
         now = {}
         print(f"t3os: unknown version. There is no record in {HISTORY}.")
-    print(VM_UPDATE if vm_install() else compare(now, newest_release()))
+    if vm_install():
+        print(VM_UPDATE)
+    else:
+        print(compare(now, newest_release()) if RELEASES else USB_UPDATE)
     start = open_start(entries)
     if start:
         print(f"UNFINISHED UPDATE to {label(start.get('target') or {})}, started {start.get('time')} by "
@@ -348,7 +351,7 @@ def guide(args: argparse.Namespace) -> None:
     if args.topic == "update" and vm_install():
         print(VM_UPDATE)
         return
-    copy, note = newest_copy(newest_release())
+    copy, note = newest_copy(newest_release()) if RELEASES and not vm_install() else (folder(GUIDE), "")
     known = topics(copy)
     if not known:
         raise Stop(f"{note}There is no guide on this PC. Read {REPO}#readme")
@@ -610,14 +613,15 @@ def agent() -> str:
 
 
 def update(args: argparse.Namespace) -> None:
-    if vm_install():
+    vm = vm_install()
+    if vm or not RELEASES:
         if args.notice:
             return
-        if args.action == "show":
-            print(VM_UPDATE)
-            return
-        if args.action == "start":
-            raise Stop(VM_UPDATE)
+        advice = VM_UPDATE if vm else USB_UPDATE
+        if args.action != "show":
+            raise Stop(advice)
+        print(advice)
+        return
     entries, _ = history()
     if args.notice:
         return notice(entries)
@@ -814,11 +818,10 @@ def parse(argv: List[str]) -> argparse.Namespace:
     actions.add_parser("drop", help="delete a draft").add_argument("id")
     sub.set_defaults(run=feedback)
 
-    sub = verbs.add_parser("update", help="what a newer release changes, and the record of an update")
+    sub = verbs.add_parser("update", help="how to try a newer build of this fork")
     sub.add_argument("action", nargs="?", default="show", choices=("show", "told", "start", "done", "stopped", "declined"),
-                     help="record a step. `told`: your user knows about the release. `done` reads JSON on stdin. Without one: show the changes and the instructions")
-    sub.add_argument("text", nargs="?",
-                     help="the full NEW commit for `start`, the reason for `stopped`, the version for `declined`")
+                     help=argparse.SUPPRESS)
+    sub.add_argument("text", nargs="?", help=argparse.SUPPRESS)
     sub.add_argument("--notice", action="store_true", help=argparse.SUPPRESS)
     sub.set_defaults(run=update)
     verbs.add_parser("doctor", help="check this PC. Changes nothing")

@@ -74,7 +74,7 @@ DESKTOP_MCP = "/usr/local/lib/t3os/desktop_mcp.py"
 CLAUDE_MANAGED = Path("/etc/claude-code")
 CODEX_MANAGED = Path("/etc/codex/managed_config.toml")
 CDP_PORT = 9222
-RELEASES = "https://github.com/pingdotgg/t3os/releases"
+RELEASES = ""  # This fork ships from a checkout and has no release channel.
 CLOCK_REFERENCES = ("https://www.google.com", "https://www.cloudflare.com")
 PLAYWRIGHT_CHROMIUM = (  # (dir prefix, full browser, executable globs)
     ("chromium_headless_shell", False, ("chrome-headless-shell-*/chrome-headless-shell",
@@ -978,6 +978,8 @@ def manifest_version(box: Box) -> Result:
         return SKIP, "no t3os manifest"
     if "T3OS_VM=1" in read(MANIFEST.with_name("settings")).splitlines():
         return SKIP, "local ARM64 VM build, see t3os info"
+    if not RELEASES:
+        return SKIP, "USB install from a fork checkout, see t3os update"
     _, newest, _ = run(["curl", "-fsSL", "-m", "8", RELEASES + "/latest/download/VERSION"])
     return version_status(read(HISTORY), newest)
 

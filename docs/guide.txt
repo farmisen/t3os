@@ -1,7 +1,5 @@
-# The topics of `t3os guide`: name, file#section, description. The command reads this
-# list from the newest release, so a new topic needs only a line here. build.sh puts
-# the files on the ISO for a PC that is offline.
+# Installed topics for `t3os guide`: name, file#section, description.
 catches  README.md#known-catches         Known problems with hardware, the kernel, the network and browsers, and what to do
-box      stick/root/etc/t3os/AGENTS.md   The newest notes for agents. The PC can have an older version of them
-update   UPDATING.md                     How to bring this PC to a newer release
+box      stick/root/etc/t3os/AGENTS.md   Notes for agents from this installation
+update   UPDATING.md                     How to try a newer checkout of this fork
 firewall docs/security.md#the-firewall   Who can reach a port on this PC, how to open one, and how to turn the firewall on or off

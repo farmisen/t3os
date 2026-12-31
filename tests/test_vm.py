@@ -163,17 +163,19 @@ class SmokeTests(unittest.TestCase):
                                           ["t3"] * t3 + ["herdr"] * herdr)
 
                 checks = {name: {"status": "ok"} for name in smoke.REQUIRED}
+                checks["manifest.version"] = {"status": "-"}
                 checks["jobs.t3-local"] = {"status": "ok" if t3 else "-"}
                 checks["jobs.t3-connect-log"] = {"status": "-"}
                 checks["jobs.herdr"] = {"status": "ok" if herdr else "-"}
                 smoke.check_doctor({"checks": checks}, selected)
-                for name in ("jobs.t3-local", "jobs.herdr", "tools.agent-updates"):
+                for name in ("jobs.t3-local", "jobs.herdr", "tools.agent-updates", "manifest.version"):
                     for status in ("FAIL", "-" if checks[name]["status"] == "ok" else "ok"):
                         with self.assertRaisesRegex(SystemExit, name):
                             smoke.check_doctor({"checks": {**checks, name: {"status": status}}}, selected)
 
     def test_required_checks_must_run_and_pass(self):
         checks = {name: {"status": "ok"} for name in smoke.REQUIRED}
+        checks["manifest.version"] = {"status": "-"}
         checks["sandbox.snapshots"] = {"status": "FAIL"}
         checks["jobs.t3-local"] = {"status": "ok"}
         checks["jobs.herdr"] = {"status": "-"}

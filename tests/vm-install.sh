@@ -178,6 +178,7 @@ box 'chronyc waitsync 30 >/dev/null; chronyc -N sources
   fail "chrony got no time from Cloudflare"
 
 echo "== services"
+box 'systemctl is-active apt-daily-upgrade.timer' || fail "Ubuntu updates are off"
 box 'systemctl --user is-active t3os-update-agents.timer' || fail "agent updates are off"
 box 'claude --version && codex --version && tmux -V' || fail "missing common tools"
 check_supervisor() {
@@ -232,6 +233,7 @@ required = {"boot.kernel", "sandbox.firewall", "screen.display", "screen.browser
 print(host.get("error", f"{len(host['checks'])} checks"))
 required.update(("tools.agent-updates", "jobs.user-services"))
 statuses = dict.fromkeys(required, "ok")
+statuses["manifest.version"] = "-"
 statuses["jobs.t3-local"] = "ok" if sys.argv[2] == "1" else "-"
 statuses["jobs.herdr"] = "ok" if sys.argv[3] == "1" else "-"
 if sys.argv[2] == "0":
@@ -260,9 +262,11 @@ sys.exit(bool(different))
 PY
 
 echo "== t3os command"
-box 't3os info && t3os update --notice && test -s ~/.cache/t3os/notice.json' || fail "t3os info or the notice does not work"
-# Port 9 has no server, so this is a PC without GitHub.
-box 'T3OS_RELEASES_URL=http://127.0.0.1:9 t3os guide catches' | grep MT7925 >/dev/null || fail "no guide without a network"
+box 'for cmd in info update "guide update"; do t3os $cmd | grep -F "farmisen/t3os" || exit 1; done
+  notice=$(t3os update --notice) && test -z "$notice" && test ! -e ~/.cache/t3os/notice.json &&
+  ! t3os update start aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa &&
+  ! grep -q update-started /var/lib/t3os/history.jsonl' || fail "unexpected release guidance or update"
+box 't3os guide catches' | grep MT7925 >/dev/null || fail "no installed guide"
 box 't3os feedback bug --area other --expected "a draft" --actual "on $(hostname) in $HOME/x" | tee /dev/stderr | grep -q "Nothing was sent" &&
   ! grep -rqE "t3os-vm|/home/tester" ~/.local/state/t3os/feedback' || fail "t3os feedback does not make a masked draft"
 

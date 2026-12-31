@@ -400,6 +400,39 @@ class FeedbackTests(CommandTests):
         self.assertEqual(codes, [0] * t3os.MAX_SENT_PER_DAY + [1])
 
 
+class ForkTests(CommandTests):
+    def test_checkout_ignores_upstream_releases_and_cached_advice(self):
+        self.publish(NEW)
+        # Even the old test override must not enable a release channel on the fork.
+        with mock.patch.dict(os.environ, {"T3OS_RELEASES_URL": t3os.RELEASES}):
+            fork = load("fork", BOX / "usr/local/bin/t3os")
+        self.assertFalse(fork.RELEASES)
+        before = self.history.read_bytes()
+        (t3os.GUIDE / "docs/guide.txt").write_text((ROOT / "docs/guide.txt").read_text())
+        (t3os.GUIDE / "UPDATING.md").write_text((ROOT / "UPDATING.md").read_text())
+        with mock.patch.object(t3os, "RELEASES", fork.RELEASES), mock.patch.object(t3os, "curl") as curl:
+            for cached in (False, True):
+                if cached:
+                    t3os.notice_state(asked=time.time(), newest=list(NEW))
+                    NEW.archive().write_bytes(pack(release_files(NEW)))
+                    self.server.files.clear()
+                for settings, expected in (("T3OS_USER=agent", "USB"), ("T3OS_VM=1", "fresh VM")):
+                    t3os.SETTINGS.write_text(settings + "\n")
+                    for args in (("info",), ("update",), ("guide", "update")):
+                        with self.subTest(args=args, settings=settings, cached=cached):
+                            code, out = self.run_command(*args)
+                            self.assertEqual(code, 0, out)
+                            self.assertIn(expected, out)
+                            self.assertIn(fork.REPO, out)
+                            self.assertNotIn(NEW.version, out)
+                    self.assertIn("advice from 0.0.1", self.run_command("guide", "catches")[1])
+                    self.assertEqual(self.run_command("update", "--notice"), (0, ""))
+                    self.assertEqual(self.run_command("update", "start", NEW.commit)[0], 1)
+                    self.assertEqual(self.history.read_bytes(), before)
+                    self.assertEqual((t3os.CACHE / "notice.json").exists(), cached)
+            curl.assert_not_called()
+
+
 class UpdateTests(CommandTests):
     def test_vm_uses_local_update_advice_even_with_a_new_release(self):
         t3os.SETTINGS.write_text("T3OS_VM=1\nT3OS_USER=agent\n")
@@ -418,7 +451,8 @@ class UpdateTests(CommandTests):
         self.assertEqual(self.history.read_bytes(), before)
         self.assertEqual(self.server.asked, [])
         self.assertFalse((t3os.CACHE / "notice.json").exists())
-        self.assertIn("advice from 0.0.2", self.run_command("guide", "catches")[1])
+        self.assertIn("advice from 0.0.1", self.run_command("guide", "catches")[1])
+        self.assertEqual(self.server.asked, [])
 
     def test_shows_the_commits_and_the_newest_instructions(self):
         self.publish(NEW)
