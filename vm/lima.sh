@@ -57,3 +57,4 @@ echo "== agent screens and smoke test"
 box 'timeout 300 systemctl --user is-system-running --wait || systemctl --user --failed --no-legend'
 PATH="$work/bin:$PATH" "$root/stick/desktop.sh" lima-t3os
 box 'python3 -I -' <"$root/tests/arm64_vm_smoke.py"
+echo "For T3 Code on your Mac, follow the SSH steps in vm/README.md."
