@@ -84,18 +84,36 @@ belongs to another project, leave it intact and use a fresh path throughout.
 
 #### Choose your tools
 
+On an **Apple silicon Mac**, [choose your VM](vm/README.md), then run the
+guided setup from the checkout.
+
+```sh
+python3 vm/setup.py
+```
+
+Choose a new VM to pick your tools, or an existing t3os VM to finish sign-in
+and client setup. You can [connect GitHub and clone a project](vm/README.md#github-and-your-first-project)
+into `~/Code` on the VM. Choose **Herdr** for the desktop app, terminal UI or both.
+They have [separate sessions](vm/README.md#connect-herdr). The guide also
+covers optional access from another computer.
+
+With Lima, the last column below is a **manual alternative** to guided setup.
+Use one path only. You don't need to export the settings or edit `~/.zshrc`.
+`T3OS_HERDR` controls the terminal server. [Herdr Desktop](vm/README.md#herdr-desktop)
+sets up its own runtime over SSH.
+
 | Tools | `T3OS_HERDR` | `T3OS_T3CODE` | Command for a fresh Lima VM |
 |---|---|---|---|
 | T3 Code (default) | `0` | `1` | `vm/lima.sh` |
-| herdr only | `1` | `0` | `T3OS_HERDR=1 T3OS_T3CODE=0 vm/lima.sh` |
-| Both | `1` | `1` | `T3OS_HERDR=1 vm/lima.sh` |
+| Herdr TUI | `1` | `0` | `T3OS_HERDR=1 T3OS_T3CODE=0 vm/lima.sh` |
+| T3 Code and Herdr TUI | `1` | `1` | `T3OS_HERDR=1 vm/lima.sh` |
 | SSH and tmux | `0` | `0` | `T3OS_T3CODE=0 vm/lima.sh` |
 
-- **Apple silicon Mac** — Read the [ARM64 VM guide](vm/README.md) first.
-  Allow 4 CPUs, 8 GiB RAM and a 64 GiB sparse disk. For Lima, run one command above
-  and [set up the SSH alias](vm/README.md#set-up-the-ssh-alias-on-your-mac).
-  For [VMware Fusion](vm/README.md#vmware-fusion), follow its provisioning steps.
-  Then [sign in to your providers](vm/README.md#sign-in-to-your-agents) inside the guest.
+- **Apple silicon Mac** — Lima creates the Ubuntu VM with 4 CPUs, 8 GiB RAM
+  and a 64 GiB sparse disk. By default, setup adds the [SSH alias](vm/README.md#set-up-the-ssh-alias-on-your-mac)
+  `lima-t3os` to `~/.ssh/config` on your Mac.
+  For [VMware Fusion](vm/README.md#vmware-fusion), install Ubuntu and set up
+  SSH key login first.
 - **Intel or AMD PC** — **The USB installer erases the target disk.** Follow
   [setup by hand](docs/setup-by-hand.md) to configure your SSH key and put both
   settings in `~/.config/t3os/build.env`. Build with

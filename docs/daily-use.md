@@ -11,12 +11,17 @@ under `~/Code` on the box. Sign in there to each provider you use, for example
 `ssh -t t3os claude auth login` or `ssh -t t3os codex login --device-auth`.
 Keep links and codes private. Review the herdr SessionStart hook if Codex asks.
 
-Run `ssh t3os t3os doctor --json`. Look under `checks` for `jobs.herdr`
+**Herdr Desktop** uses its own runtime and sessions. Run `hc machine ls`
+on your client. If the box is missing, run `hc machine add t3os` and review
+the prompt to copy `hc` to the box. Select the machine in the app. Agents
+from the terminal UI stay in that UI.
+
+For **Herdr TUI** and **T3 Code**, run `ssh t3os t3os doctor --json`. Look under `checks` for `jobs.herdr`
 and `jobs.t3-local`. Enabled tools should show `ok` and disabled tools `-`.
 **Check herdr before attaching.** If the user service is down, a client can
 start a separate server. See [herdr recovery](#herdr-recovery) below.
 
-| Task | herdr | T3 Code |
+| Task | Herdr TUI | T3 Code |
 |---|---|---|
 | Connect | [Install the client](https://herdr.dev/tui/docs/install/) on your computer. Run `herdr machine add t3os` once, then `herdr --remote t3os`. Cancel any unexpected remote install prompt. | In the desktop app, open **Settings → Environments → Add environment → SSH**. Enter the alias `t3os`, leaving username and port blank. |
 | Start work | In a remote pane, change to the project and run `claude` or `codex`. | Choose **New thread**, pick the box and choose a project or **No project**. |

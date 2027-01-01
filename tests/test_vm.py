@@ -230,17 +230,19 @@ class LimaInstallTests(unittest.TestCase):
                     # A second security type offers passwordless access.
                     port = self.vnc_server(b"\x02\x02\x01" if failure == "vnc" else b"\x01\x02")
                     script = script.replace("15999", str(port))
-                    (root / "python3").symlink_to(sys.executable)
+                (root / "python3").symlink_to(sys.executable)
                 (root / "tests/lima-install.sh").write_text(script)
                 (root / "vm/lima.sh").write_text((ROOT / "vm/lima.sh").read_text())
                 (root / "vm/lima.sh").chmod(0o755)
+                shutil.copy(ROOT / "vm/lima-ssh.py", root / "vm")
+                shutil.copy(ROOT / "vm/install.sh", root / "vm")
                 stubs = {
                     "uname": "echo Darwin arm64",
                     "sleep": ":",
                     "limactl": """
                         echo "$1" >>events
                         case "$1" in
-                          create) mkdir -p "$LIMA_HOME/t3os" ;;
+                          create) mkdir -p "$LIMA_HOME/t3os"; touch "$LIMA_HOME/t3os/ssh.config" ;;
                           list) case "$3" in *Mounts*) echo "0 false false" ;; *) echo Stopped ;; esac ;;
                           stop) test "$*" = "stop t3os"; touch stopped ;;
                           start) test "$*" = "start --tty=false t3os"
@@ -328,16 +330,62 @@ class LimaInstallTests(unittest.TestCase):
                     events.append("delete")
                 self.assertEqual((root / "events").read_text().splitlines(), events)
                 self.assertEqual((root / ".lima/t3os").is_dir(), not disposable)
+                self.assertEqual((root / ".ssh/config").exists(), not disposable and not failure)
+                self.assertEqual((root / ".config/t3os/lima-ssh.conf").exists(), not disposable and not failure)
                 self.assertFalse(list(root.glob("t3os-lima.*")))
 
-    @unittest.skipUnless(shutil.which("ssh"), "needs OpenSSH")
-    def test_documented_ssh_alias_uses_lima_settings_only_for_the_guest(self):
-        block = (ROOT / "vm/README.md").read_text().split("```sshconfig\n", 1)[1].split("```", 1)[0]
+    def install_alias(self, home):
+        guest = home / ".lima/t3os/ssh.config"
+        guest.parent.mkdir(parents=True, exist_ok=True)
+        guest.touch()
+        subprocess.run([sys.executable, "-I", ROOT / "vm/lima-ssh.py"], env={"HOME": str(home)},
+                       check=True, capture_output=True)
+
+    def test_lima_alias_respects_removal_and_existing_config(self):
         with tempfile.TemporaryDirectory() as tmp:
-            config = Path(tmp, "config")
-            config.write_text(block.replace("~/.lima", tmp) + "    ForwardAgent yes\n    Port 2222\n")
-            guest = Path(tmp, "t3os/ssh.config")
-            guest.parent.mkdir()
+            home = Path(tmp)
+            config = home / ".ssh/config"
+            config.parent.mkdir()
+            original = b"Host lima-t3os\n    Port 1234\n"
+            config.write_bytes(original)
+            self.install_alias(home)
+            self.assertEqual(config.read_bytes(), original)
+            self.assertFalse((home / ".config/t3os/lima-ssh.conf").exists())
+            config.unlink()
+            target = home / "dotfiles"
+            target.write_bytes(b"Host *\n    Port 2222\n")
+            config.symlink_to(target)
+            self.install_alias(home)
+            self.assertTrue(config.is_symlink())
+            self.assertEqual(config.read_bytes(), b"Host *\n    Port 2222\n")
+            config.unlink()
+            self.install_alias(home)
+            first = config.read_bytes()
+            self.assertEqual(first.count(b"Include ~/.config/t3os/lima-ssh.conf"), 1)
+            self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+            self.install_alias(home)
+            self.assertEqual(config.read_bytes(), first)
+            config.write_bytes(original.replace(b"lima-t3os", b"other"))
+            removed = config.read_bytes()
+            self.install_alias(home)
+            self.assertEqual(config.read_bytes(), removed)
+
+    @unittest.skipUnless(shutil.which("ssh"), "needs OpenSSH")
+    def test_lima_ssh_alias_uses_lima_settings_only_for_the_guest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".ssh/config"
+            config.parent.mkdir()
+            (home / "orb").write_text("Host orb\n    Port 32222\n")
+            original = f'Include "{home}/orb"\nHost *\n    ForwardAgent yes\n    Port 2222'
+            config.write_text(original)
+            self.install_alias(home)
+            self.assertTrue(config.read_text().endswith(original))
+            alias = home / ".config/t3os/lima-ssh.conf"
+            # OpenSSH expands ~ using the system account, even with a temporary HOME.
+            for path in (config, alias):
+                path.write_text(path.read_text().replace("~/", tmp + "/"))
+            guest = home / ".lima/t3os/ssh.config"
             guest.write_text("Host lima-t3os\n    HostName 127.0.0.1\n    Port 51234\n    User agent\n")
 
             def options(host):
@@ -352,6 +400,7 @@ class LimaInstallTests(unittest.TestCase):
             other = options("another-host")
             self.assertIn("port 2222", other)
             self.assertIn("forwardagent yes", other)
+            self.assertIn("port 32222", options("orb"))
 
     def test_existing_guest_and_unsafe_overrides_stop_before_boot(self):
         with tempfile.TemporaryDirectory() as tmp:
