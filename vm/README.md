@@ -18,10 +18,10 @@ On the Mac, use Git to get the fork if you have not already cloned it.
 
 ```sh
 git clone https://github.com/farmisen/t3os.git ~/t3os
-cd ~/t3os
 ```
 
-Review the checkout before provisioning. Its scripts run as root in the guest.
+[Verify the checkout](../README.md#verify-the-checkout) before provisioning.
+Run the setup commands from `~/t3os`. Its scripts run as root in the guest.
 To add either tool on an existing guest, follow [Add a tool later](../docs/daily-use.md#add-a-tool-later)
 instead of provisioning again.
 
@@ -70,9 +70,11 @@ Use `limactl list` to see its state. In a running guest, check
 
 ### Set up the SSH alias on your Mac
 
-Add this block once at the **top** of `~/.ssh/config` on your Mac. If you set
-`LIMA_HOME`, replace `~/.lima` with its absolute path. Lima maintains the port
-and key in the included file, so the alias still works after a VM restart.
+On your Mac, open `~/.ssh/config`. If it doesn't exist, run
+`mkdir -p -m 700 ~/.ssh` and create the file. Add this block once at the
+**top**. If you set `LIMA_HOME`, replace `~/.lima` with its absolute path.
+Lima maintains the port and key in the included file, so the alias still
+works after a VM restart.
 
 ```sshconfig
 Host lima-t3os
