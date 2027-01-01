@@ -33,6 +33,23 @@ repeat the SSH command to reconnect.
 <http://127.0.0.1:3000> there. Ctrl+C closes the tunnel. Neither the tunnel
 nor herdr requires a new public port.
 
+### Claude Code hooks after sign-in
+
+After signing in, start `claude` in a terminal on the box and open `/status`.
+Look for `(file)` under **Setting sources**. If Claude lists `(remote)` there
+and `(file)` under **Skipped sources**, your organization's
+[managed settings](https://code.claude.com/docs/en/managed-settings#how-claude-code-combines-managed-sources)
+take precedence over the box's hooks. Ask your administrator to review
+them. The `screen.agent-shell` check in `t3os doctor` can still pass because
+it checks the local configuration.
+
+Claude Code 2.1.358 can omit both t3os hooks from `/hooks` even when they
+run. To verify execution, run `log=$(mktemp)` and then
+`claude --debug-file "$log"` on the box. Exit Claude and check the log
+locally for **SessionStart** entries with status 0 for `agent-shell.sh`
+(private screen setup), `t3os update --notice` and, if enabled,
+`herdr-agent-state.sh`. Keep the log private and delete it with `rm "$log"`.
+
 ### herdr recovery
 
 Check `systemctl --user status t3os-herdr.service` on the box. If it is
