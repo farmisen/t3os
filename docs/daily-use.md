@@ -71,6 +71,34 @@ that must start again at boot in their own enabled services. Pane status
 comes from screen text and can be wrong, even at a prompt. Check the pane
 before acting on it.
 
+#### If the box runs out of memory
+
+**Leave a running herdr server alone.** With `OOMPolicy=continue`, systemd
+lets the rest of the service keep running after a kill. The kernel can
+still kill more than one process. A shell command can keep writing output
+after the agent that started it dies.
+
+1. Look for `Killed` and a return to the shell prompt in the affected pane.
+   In a separate SSH session on the box, check which processes the kernel
+   killed at that time and which are still running.
+
+   ```sh
+   sudo journalctl -k -b -g 'Killed process'
+   ps -u "$USER" -o pid,ppid,tty,comm --forest
+   systemctl --user show t3os-herdr.service -p MainPID -p NRestarts
+   ```
+
+2. If only a tool died and the agent still responds, keep that session.
+   If the agent died, wait for memory pressure to ease. In that pane,
+   return to the project directory and run `claude --resume` or `codex resume`.
+   Choose the interrupted conversation. For the most recent Claude session
+   in that directory, `claude --continue` also works.
+3. Find the last command in the conversation. Before retrying, check whether
+   it's still running and what it already changed. Inspect its output files,
+   `git status` and any external effects. Retry only unfinished work.
+4. Check that the other agent still responds. Repeat the `systemctl` check
+   above and confirm that the server PID and restart count stayed the same.
+
 ### Add a tool later
 
 On a box installed from this fork with the tool settings, enable a missing
