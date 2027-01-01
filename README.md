@@ -64,13 +64,25 @@ Ask which machine and tools to use. Get my approval before erasing anything.
 
 ### Set up by hand
 
-Clone once on the computer you will use for setup. If `~/t3os` already exists,
-check its origin and local changes first. Use a fresh directory for a different checkout.
+On the setup computer, clone the fork if `~/t3os` doesn't already exist.
 
 ```sh
 git clone https://github.com/farmisen/t3os.git ~/t3os
-cd ~/t3os
 ```
+
+#### Verify the checkout
+
+Stop if the clone failed. For a new or existing checkout, check what you'll run.
+
+```sh
+cd ~/t3os && git remote get-url origin && git log -1 --oneline && git status -sb
+```
+
+Check that the origin points to [farmisen/t3os](https://github.com/farmisen/t3os).
+Review the commit and any local changes before running setup. If the directory
+belongs to another project, leave it intact and use a fresh path throughout.
+
+#### Choose your tools
 
 | Tools | `T3OS_HERDR` | `T3OS_T3CODE` | Command for a fresh Lima VM |
 |---|---|---|---|
@@ -79,18 +91,20 @@ cd ~/t3os
 | Both | `1` | `1` | `T3OS_HERDR=1 vm/lima.sh` |
 | SSH and tmux | `0` | `0` | `T3OS_T3CODE=0 vm/lima.sh` |
 
-- **Apple silicon Mac** — Follow the [ARM64 VM guide](vm/README.md) for Lima
-  or VMware Fusion. With Lima installed, run one command above. Allow 4 CPUs,
-  8 GiB RAM and a 64 GiB sparse disk. [Set up SSH](vm/README.md#set-up-the-ssh-alias-on-your-mac)
-  and sign in to your providers inside the guest.
+- **Apple silicon Mac** — Read the [ARM64 VM guide](vm/README.md) first.
+  Allow 4 CPUs, 8 GiB RAM and a 64 GiB sparse disk. For Lima, run one command above
+  and [set up the SSH alias](vm/README.md#set-up-the-ssh-alias-on-your-mac).
+  For [VMware Fusion](vm/README.md#vmware-fusion), follow its provisioning steps.
+  Then [sign in to your providers](vm/README.md#sign-in-to-your-agents) inside the guest.
 - **Intel or AMD PC** — **The USB installer erases the target disk.** Follow
   [setup by hand](docs/setup-by-hand.md) to configure your SSH key and put both
   settings in `~/.config/t3os/build.env`. Build with
   `T3OS_CONFIG=~/.config/t3os/build.env stick/build.sh`. A clone has no package
   layer, so first boot downloads packages and takes longer.
 
-[Daily use](docs/daily-use.md) covers connections, updates and
-[adding a tool later](docs/daily-use.md#add-a-tool-later).
+[Daily use](docs/daily-use.md) covers connections, [updates](docs/daily-use.md#updates)
+and [adding a tool later](docs/daily-use.md#add-a-tool-later).
+See [Help](#help) to report a problem with the fork.
 The physical PC requirements below apply to USB installs.
 
 ## What it does to the PC

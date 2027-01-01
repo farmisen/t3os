@@ -23,11 +23,10 @@ a different path throughout.
 
 ```sh
 git clone https://github.com/farmisen/t3os.git ~/t3os
-cd ~/t3os
-git remote get-url origin
 ```
 
-Check the origin is `farmisen/t3os` and review the code before using it.
+[Verify the checkout](../README.md#verify-the-checkout) and run the setup
+commands from `~/t3os`. Review the code first.
 The installer runs as root on the PC and agents get passwordless sudo.
 
 If `~/.ssh/id_ed25519.pub` does not exist, make a key with
